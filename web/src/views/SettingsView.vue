@@ -39,24 +39,25 @@ const telegramForm = reactive({
 
 const geminiKeyInput = ref('')
 const openrouterKeyInput = ref('')
-const nvidiaKeyInput = ref('')
+const openaiKeyInput = ref('')
 const providerForm = reactive({
-  llm_provider: 'ollama' as 'ollama' | 'gemini' | 'openrouter' | 'nvidia',
-  fallback_provider: '' as '' | 'ollama' | 'gemini' | 'openrouter' | 'nvidia',
+  llm_provider: 'ollama' as 'ollama' | 'gemini' | 'openrouter' | 'openai',
+  fallback_provider: '' as '' | 'ollama' | 'gemini' | 'openrouter' | 'openai',
   ollama_base_url: 'http://localhost:11434',
   ollama_model: '',
   gemini_model: '',
   openrouter_model: '',
-  nvidia_model: ''
+  openai_base_url: 'https://api.openai.com/v1',
+  openai_model: ''
 })
 
-const ALL_PROVIDER_NAMES = ['ollama', 'gemini', 'openrouter', 'nvidia'] as const
+const ALL_PROVIDER_NAMES = ['ollama', 'gemini', 'openrouter', 'openai'] as const
 
 const primaryProviderOptions = computed(() => [
   { value: 'ollama', label: t('ollama') },
   { value: 'gemini', label: t('gemini') },
   { value: 'openrouter', label: t('openrouter') },
-  { value: 'nvidia', label: t('nvidia') }
+  { value: 'openai', label: t('openai') }
 ])
 
 const fallbackOptions = computed(() => {
@@ -99,7 +100,8 @@ onMounted(async () => {
     providerForm.ollama_model = settings.settings.ollama_model
     providerForm.gemini_model = settings.settings.gemini_model
     providerForm.openrouter_model = settings.settings.openrouter_model
-    providerForm.nvidia_model = settings.settings.nvidia_model
+    providerForm.openai_base_url = settings.settings.openai_base_url
+    providerForm.openai_model = settings.settings.openai_model
   }
   providers.value = await settings.listProviders()
   await refreshOllamaAccount()
@@ -134,8 +136,9 @@ function clearProviderCheck(provider: string) {
 watch(() => providerForm.ollama_base_url, () => clearProviderCheck('ollama'))
 watch(geminiKeyInput, () => clearProviderCheck('gemini'))
 watch(openrouterKeyInput, () => clearProviderCheck('openrouter'))
-watch(nvidiaKeyInput, () => clearProviderCheck('nvidia'))
-watch(() => providerForm.nvidia_model, () => clearProviderCheck('nvidia'))
+watch(() => providerForm.openai_base_url, () => clearProviderCheck('openai'))
+watch(openaiKeyInput, () => clearProviderCheck('openai'))
+watch(() => providerForm.openai_model, () => clearProviderCheck('openai'))
 
 function getProviderStatusClass(provider: string): string {
   const result = checkResults.value[provider]
@@ -205,11 +208,12 @@ async function runProviderCheck(provider: string) {
   checkingProviders.value = { ...checkingProviders.value, [provider]: true }
   try {
     const res = await settings.checkProvider(provider, {
-      nvidia_model: providerForm.nvidia_model,
       ollama_base_url: providerForm.ollama_base_url,
       gemini_api_key: geminiKeyInput.value.trim() || undefined,
       openrouter_api_key: openrouterKeyInput.value.trim() || undefined,
-      nvidia_api_key: nvidiaKeyInput.value.trim() || undefined
+      openai_base_url: providerForm.openai_base_url.trim() || undefined,
+      openai_api_key: openaiKeyInput.value.trim() || undefined,
+      openai_model: providerForm.openai_model.trim() || undefined
     })
     if (provider === 'ollama') {
       if (res.ok) {
@@ -250,12 +254,12 @@ async function saveProviderSettings() {
       ...providerForm,
       gemini_api_key: geminiKeyInput.value.trim() || undefined,
       openrouter_api_key: openrouterKeyInput.value.trim() || undefined,
-      nvidia_api_key: nvidiaKeyInput.value.trim() || undefined
+      openai_api_key: openaiKeyInput.value.trim() || undefined
     })
     if (providerPersistResult.value) {
       geminiKeyInput.value = ''
       openrouterKeyInput.value = ''
-      nvidiaKeyInput.value = ''
+      openaiKeyInput.value = ''
       providers.value = await settings.listProviders()
       checkResults.value = {}
       providerRefreshKey.value += 1
@@ -534,55 +538,65 @@ async function saveTelegramSettings() {
         </div>
       </div>
 
-      <!-- NVIDIA Provider Card -->
+      <!-- OpenAI-Compatible Provider Card -->
       <div class="card-panel provider-item-card">
         <div class="provider-card-header">
           <div class="provider-title-group">
-            <Cpu :size="20" class="provider-icon" />
+            <Server :size="20" class="provider-icon" />
             <div>
-              <h3 class="provider-title">{{ $t("nvidia") }}</h3>
-              <p class="provider-desc">{{ $t("nvidia_description") }}</p>
+              <h3 class="provider-title">{{ $t("openai") }}</h3>
+              <p class="provider-desc">{{ $t("openai_description") }}</p>
             </div>
           </div>
 
           <div class="provider-status-actions">
-            <span class="badge" :class="getProviderStatusClass('nvidia')">
-              {{ getProviderStatusText('nvidia') }}
+            <span class="badge" :class="getProviderStatusClass('openai')">
+              {{ getProviderStatusText('openai') }}
             </span>
             <button
               class="secondary btn-check"
               type="button"
-              :disabled="checkingProviders['nvidia']"
-              @click="runProviderCheck('nvidia')"
+              :disabled="checkingProviders['openai']"
+              @click="runProviderCheck('openai')"
             >
-              <RotateCw :size="13" :class="{ 'spinning': checkingProviders['nvidia'] }" />
-              <span>{{ checkingProviders['nvidia'] ? $t('testing') : $t('test_key') }}</span>
+              <RotateCw :size="13" :class="{ 'spinning': checkingProviders['openai'] }" />
+              <span>{{ checkingProviders['openai'] ? $t('testing') : $t('test_key') }}</span>
             </button>
           </div>
         </div>
 
-        <p v-if="checkResults['nvidia']?.detail" class="error check-error">
-          {{ checkResults['nvidia'].detail }}
+        <p v-if="checkResults['openai']?.detail" class="error check-error">
+          {{ checkResults['openai'].detail }}
         </p>
 
         <div class="provider-form-body">
           <div>
+            <label>{{ $t("api_base_url") }}</label>
+            <input
+              v-model="providerForm.openai_base_url"
+              type="text"
+              autocomplete="off"
+              :placeholder="$t('openai_base_url_placeholder')"
+            />
+          </div>
+
+          <div>
             <label>{{ $t("api_key") }}</label>
             <input
-              v-model="nvidiaKeyInput"
+              v-model="openaiKeyInput"
               type="password"
               autocomplete="off"
-              :placeholder="$t('nvidia_key_placeholder')"
+              :placeholder="$t('openai_key_placeholder')"
             />
           </div>
 
           <div>
             <ProviderModelField
-              :key="`nvidia-${providerRefreshKey}`"
-              provider="nvidia"
+              :key="`openai-${providerRefreshKey}`"
+              provider="openai"
               :label="$t('default_model')"
-              :model-value="providerForm.nvidia_model"
-              @update:model-value="(value: string) => providerForm.nvidia_model = value"
+              :model-value="providerForm.openai_model"
+              @update:model-value="(value: string) => providerForm.openai_model = value"
             />
           </div>
         </div>

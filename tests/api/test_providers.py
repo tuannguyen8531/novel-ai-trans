@@ -64,17 +64,23 @@ def test_check_ollama_reports_unreachable_daemon() -> None:
         check_provider_runtime("ollama")
 
 
-def test_nvidia_discovery_uses_saved_key_and_deduplicates_models():
+def test_openai_discovery_uses_saved_key_and_deduplicates_models():
     response = Mock()
     response.json.return_value = {"data": [{"id": "z/model"}, {"id": "google/gemma-4-31b-it"}, {"id": "z/model"}, {}]}
     with (
-        config_scope(Config(nvidia_api_key="saved-key")),
+        config_scope(
+            Config(
+                openai_base_url="https://integrate.api.nvidia.com/v1",
+                openai_api_key="saved-key",
+                openai_model="google/gemma-4-31b-it",
+            )
+        ),
         patch("src.api.services.providers.httpx.get", return_value=response) as get,
     ):
-        info = next(item for item in list_providers().providers if item.name == "nvidia")
+        info = next(item for item in list_providers().providers if item.name == "openai")
         assert info.configured is True
         assert info.default_model == "google/gemma-4-31b-it"
-        assert list_provider_models("nvidia").models == ["google/gemma-4-31b-it", "z/model"]
+        assert list_provider_models("openai").models == ["google/gemma-4-31b-it", "z/model"]
     get.assert_called_once_with(
         "https://integrate.api.nvidia.com/v1/models",
         headers={"Authorization": "Bearer saved-key"},
@@ -82,33 +88,41 @@ def test_nvidia_discovery_uses_saved_key_and_deduplicates_models():
     )
 
 
-def test_nvidia_discovery_returns_empty_on_network_failure():
-    with config_scope(Config(nvidia_api_key="key")), patch("src.api.services.providers.httpx.get", side_effect=OSError):
-        assert list_provider_models("nvidia").models == []
+def test_openai_discovery_returns_empty_on_network_failure():
+    with config_scope(Config(openai_api_key="key")), patch("src.api.services.providers.httpx.get", side_effect=OSError):
+        assert list_provider_models("openai").models == []
 
 
-def test_nvidia_check_verifies_unsaved_key_and_model_with_inference():
+def test_openai_check_verifies_unsaved_key_url_and_model_with_inference():
     with (
-        config_scope(Config(nvidia_api_key="saved-key")),
+        config_scope(Config(openai_api_key="saved-key")),
         patch("src.api.services.providers.httpx.post", return_value=Mock()) as post,
     ):
-        assert check_provider_runtime("nvidia", nvidia_api_key="new-key", nvidia_model="custom/model").ok is True
-    assert post.call_args.args[0] == "https://integrate.api.nvidia.com/v1/chat/completions"
+        assert (
+            check_provider_runtime(
+                "openai",
+                openai_base_url="https://api.tokenrouter.com/v1",
+                openai_api_key="new-key",
+                openai_model="custom/model",
+            ).ok
+            is True
+        )
+    assert post.call_args.args[0] == "https://api.tokenrouter.com/v1/chat/completions"
     assert post.call_args.kwargs["headers"] == {"Authorization": "Bearer new-key"}
     assert post.call_args.kwargs["json"]["model"] == "custom/model"
     assert post.call_args.kwargs["json"]["max_tokens"] == 1
 
 
-def test_nvidia_check_rejects_missing_and_invalid_keys():
+def test_openai_check_rejects_missing_and_invalid_keys():
     with config_scope(Config()), pytest.raises(ExternalServiceError, match="API key is not configured"):
-        check_provider_runtime("nvidia")
-    response = httpx.Response(401, request=httpx.Request("POST", "https://integrate.api.nvidia.com/v1/chat/completions"))
+        check_provider_runtime("openai")
+    response = httpx.Response(401, request=httpx.Request("POST", "https://api.openai.com/v1/chat/completions"))
     with (
-        config_scope(Config(nvidia_api_key="invalid")),
+        config_scope(Config(openai_api_key="invalid")),
         patch("src.api.services.providers.httpx.post", return_value=response),
-        pytest.raises(ExternalServiceError, match="NVIDIA check failed"),
+        pytest.raises(ExternalServiceError, match="OpenAI-compatible check failed"),
     ):
-        check_provider_runtime("nvidia")
+        check_provider_runtime("openai")
 
 
 @pytest.mark.parametrize(
@@ -121,20 +135,20 @@ def test_nvidia_check_rejects_missing_and_invalid_keys():
         ({"status": 400, "detail": "max_tokens is invalid"}, "max_tokens is invalid"),
         ({"error": {"message": "Invalid API key"}}, "Invalid API key"),
         ({"message": "Request rejected"}, "Request rejected"),
-        ({"detail": "Invalid API key: nvapi-test-key"}, "Invalid API key: [redacted]"),
+        ({"detail": "Invalid API key: sk-test-key"}, "Invalid API key: [redacted]"),
     ],
 )
-def test_nvidia_check_shows_upstream_error_details(payload, expected):
+def test_openai_check_shows_upstream_error_details(payload, expected):
     response = httpx.Response(
         400,
         json=payload,
-        request=httpx.Request("POST", "https://integrate.api.nvidia.com/v1/chat/completions"),
+        request=httpx.Request("POST", "https://api.openai.com/v1/chat/completions"),
     )
     with (
-        config_scope(Config(nvidia_api_key="nvapi-test-key")),
+        config_scope(Config(openai_api_key="sk-test-key")),
         patch("src.api.services.providers.httpx.post", return_value=response),
         pytest.raises(ExternalServiceError) as caught,
     ):
-        check_provider_runtime("nvidia")
+        check_provider_runtime("openai")
     assert "HTTP 400" in caught.value.message
     assert expected in caught.value.message

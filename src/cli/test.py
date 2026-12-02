@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import shutil
 import subprocess
@@ -23,10 +24,14 @@ def _summary(output: str) -> str:
 
 
 def _run(label: str, command: list[str], working_directory: Path) -> bool:
-    result = subprocess.run(command, cwd=working_directory, capture_output=True, text=True)
+    env = None
+    if label == "pyright":
+        env = {**os.environ, "PYRIGHT_PYTHON_IGNORE_WARNINGS": "1"}
+    result = subprocess.run(command, cwd=working_directory, capture_output=True, text=True, env=env)
     output = _clean_output(result.stdout, result.stderr)
     if result.returncode == 0:
-        print(f"PASS {label}: {_summary(output)}", flush=True)
+        summary_source = _clean_output(result.stdout, "") or output
+        print(f"PASS {label}: {_summary(summary_source)}", flush=True)
         return True
 
     print(f"FAIL {label} (exit {result.returncode})", flush=True)

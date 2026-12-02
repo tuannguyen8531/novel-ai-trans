@@ -14,9 +14,9 @@ from src.config import Config
 
 
 def test_settings_dict_excludes_secrets():
-    values = config_to_settings_dict(Config(gemini_api_key="secret", nvidia_api_key="nvapi-secret", telegram_bot_token="token"))
+    values = config_to_settings_dict(Config(gemini_api_key="secret", openai_api_key="sk-secret", telegram_bot_token="token"))
     assert "gemini_api_key" not in values
-    assert "nvidia_api_key" not in values
+    assert "openai_api_key" not in values
     assert "telegram_bot_token" not in values
     assert values["target_language"] == "vi"
 
@@ -45,7 +45,7 @@ def test_persist_settings_can_limit_fields(tmp_path: Path):
     assert data == {"target_language": "en"}
 
 
-def test_provider_persistence_keeps_nvidia_secret_out_of_json_and_preserves_blank_key(tmp_path, monkeypatch):
+def test_provider_persistence_keeps_openai_secret_out_of_json_and_preserves_blank_key(tmp_path, monkeypatch):
     settings_path = tmp_path / "settings.json"
     env_path = tmp_path / ".env"
     monkeypatch.setattr("src.api.routes.system.DEFAULT_SETTINGS_PATH", settings_path)
@@ -55,22 +55,24 @@ def test_provider_persistence_keeps_nvidia_secret_out_of_json_and_preserves_blan
     try:
         principal = Principal(authenticated=True, source="local")
         payload = ProviderSettingsPatch(
-            llm_provider="nvidia",
+            llm_provider="openai",
             fallback_provider="ollama",
             ollama_base_url="http://localhost:11434",
             ollama_model="qwen3:8b",
             gemini_model="gemini-2.5-flash",
             openrouter_model="qwen/qwen3-8b",
-            nvidia_model="custom/model",
-            nvidia_api_key="nvapi-secret",
+            openai_base_url="https://api.tokenrouter.com/v1",
+            openai_model="custom/model",
+            openai_api_key="sk-secret",
         )
         persist_provider_settings(payload, principal)
-        assert app_config.get_config().nvidia_api_key == "nvapi-secret"
-        assert json.loads(settings_path.read_text())["nvidia_model"] == "custom/model"
-        assert "nvapi-secret" not in settings_path.read_text()
-        assert "NVIDIA_API_KEY=nvapi-secret" in env_path.read_text()
-        payload.nvidia_api_key = ""
+        assert app_config.get_config().openai_api_key == "sk-secret"
+        assert json.loads(settings_path.read_text())["openai_base_url"] == "https://api.tokenrouter.com/v1"
+        assert json.loads(settings_path.read_text())["openai_model"] == "custom/model"
+        assert "sk-secret" not in settings_path.read_text()
+        assert "OPENAI_API_KEY=sk-secret" in env_path.read_text()
+        payload.openai_api_key = ""
         persist_provider_settings(payload, principal)
-        assert app_config.get_config().nvidia_api_key == "nvapi-secret"
+        assert app_config.get_config().openai_api_key == "sk-secret"
     finally:
         app_config.set_default(original)

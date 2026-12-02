@@ -109,7 +109,7 @@ Examples:
     parser.add_argument(
         "-p",
         "--provider",
-        choices=["ollama", "gemini", "openrouter", "nvidia"],
+        choices=["ollama", "gemini", "openrouter", "openai"],
         default=None,
         help="LLM provider (overrides .env)",
     )

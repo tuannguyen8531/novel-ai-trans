@@ -10,7 +10,7 @@ to seed a missing settings file; API keys always come from the environment.
 | **Ollama**  | Local  | [ollama.com](https://ollama.com/)                   |
 | **Gemini**  | Cloud  | [Google AI Studio](https://aistudio.google.com/apikey) |
 | **OpenRouter** | Cloud (200+ models) | [openrouter.ai/keys](https://openrouter.ai/keys) |
-| **NVIDIA** | Cloud (NIM) | [build.nvidia.com](https://build.nvidia.com/google/gemma-4-31b-it) |
+| **OpenAI-Compatible** | Cloud / Custom | Any OpenAI Chat Completions gateway (OpenAI, TokenRouter, NVIDIA NIM, DeepSeek, Groq, ...) |
 
 You can also override the provider per run with `translate --provider <name>` or
 `generate --provider <name>`.
@@ -20,7 +20,7 @@ You can also override the provider per run with `translate --provider <name>` or
 - [Ollama](#ollama)
 - [Gemini](#gemini)
 - [OpenRouter](#openrouter)
-- [NVIDIA](#nvidia)
+- [OpenAI-Compatible](#openai-compatible)
 - [Fallback provider](#fallback-provider)
 - [Choosing a model](#choosing-a-model)
 - [Tuning generation](#tuning-generation)
@@ -152,44 +152,40 @@ Calls go to `https://openrouter.ai/api/v1/chat/completions` with a
 `Authorization: Bearer <key>` header (OpenAI-compatible). No custom endpoint
 override is supported.
 
-## NVIDIA
+## OpenAI-Compatible
 
-Use NVIDIA's hosted NIM API with `google/gemma-4-31b-it` as the default model.
+Use any OpenAI Chat Completions API gateway — including OpenAI, TokenRouter,
+NVIDIA NIM, DeepSeek, Groq, or self-hosted proxies.
 
-1. Open the [Gemma 4 model page](https://build.nvidia.com/google/gemma-4-31b-it),
-   sign in, and select **Generate API Key**.
-2. Add the key to `.env`:
+1. Add the API key to `.env`:
 
    ```env
-   NVIDIA_API_KEY=nvapi-...
+   OPENAI_API_KEY=...
    ```
 
-3. Select NVIDIA in the web GUI's provider settings, or update
+2. Select **OpenAI-Compatible** in the web GUI's provider settings, or update
    `runtime/settings.json`:
 
    ```json
    {
-     "llm_provider": "nvidia",
-     "nvidia_model": "google/gemma-4-31b-it"
+     "llm_provider": "openai",
+     "openai_base_url": "https://api.tokenrouter.com/v1",
+     "openai_model": "deepseek/deepseek-v4.1-flash-1017-free"
    }
    ```
 
-Calls use `https://integrate.api.nvidia.com/v1/chat/completions` with Bearer
-authentication, following the [NVIDIA API example](https://build.nvidia.com/google/gemma-4-31b-it).
-The GUI supports model discovery, manual model entry, and testing an unsaved
-key/model. The key test sends a short inference request with `max_tokens: 1`,
-because the model catalog is public and cannot verify credentials.
+   For NVIDIA NIM, set `"openai_base_url": "https://integrate.api.nvidia.com/v1"`
+   with your `nvapi-...` key and model ID (such as `google/gemma-4-31b-it`).
 
-If NVIDIA reports `DEGRADED function cannot be invoked`, the model endpoint is
-temporarily unavailable. Choose another model or retry later; changing the API
-key does not resolve that service condition. Translation calls can use a
-configured fallback provider after retries.
+Calls use `<openai_base_url>/chat/completions` with Bearer authentication. The
+GUI supports model discovery (`GET <openai_base_url>/models`), manual model
+entry, and testing an unsaved URL/key/model with a short `max_tokens: 1`
+request. Inline `<think>...</think>` and Gemma 4 thought-channel wrappers are
+stripped from returned text.
 
-NVIDIA can also be selected per run with `translate --provider nvidia` or used
-as `fallback_provider`. API keys stay in `.env` and are excluded from settings
-JSON and API responses. Gemma 4 thought-channel wrappers are removed from the
-returned text, as described in the
-[model documentation](https://docs.api.nvidia.com/nim/reference/google-gemma-4-31b-it).
+OpenAI-compatible can also be selected per run with `translate --provider openai`
+or used as `fallback_provider`. API keys stay in `.env` and are excluded from
+settings JSON and API responses.
 
 ## Fallback provider
 

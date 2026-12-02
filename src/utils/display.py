@@ -49,11 +49,14 @@ def check_provider(config) -> bool:
         print(f"{GREEN}✓ OpenRouter API configured. Model: {config.openrouter_model}{RESET}")
         return True
 
-    elif provider == "nvidia":
-        if not config.nvidia_api_key:
-            print(f"{RED}✗ NVIDIA_API_KEY not set in .env{RESET}")
+    elif provider == "openai":
+        if not config.openai_base_url or not config.openai_base_url.strip():
+            print(f"{RED}✗ OPENAI_BASE_URL not configured{RESET}")
             return False
-        print(f"{GREEN}✓ NVIDIA API configured. Model: {config.nvidia_model}{RESET}")
+        if not config.openai_api_key:
+            print(f"{RED}✗ OPENAI_API_KEY not set in .env{RESET}")
+            return False
+        print(f"{GREEN}✓ OpenAI-compatible API configured ({config.openai_base_url}). Model: {config.openai_model}{RESET}")
         return True
 
     else:

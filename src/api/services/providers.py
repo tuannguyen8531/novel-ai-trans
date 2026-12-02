@@ -14,6 +14,7 @@ from src.api.schemas import (
 )
 from src.application import config as app_config
 from src.services.llm.base import response_error_message
+from src.services.llm.openai import openai_chat_url, openai_models_url
 
 
 def list_providers() -> ProvidersResponse:
@@ -35,9 +36,9 @@ def list_providers() -> ProvidersResponse:
             default_model=config.openrouter_model,
         ),
         ProviderInfo(
-            name="nvidia",
-            configured=bool(config.nvidia_api_key),
-            default_model=config.nvidia_model,
+            name="openai",
+            configured=bool(config.openai_api_key and config.openai_base_url.strip()),
+            default_model=config.openai_model,
         ),
     ]
     return ProvidersResponse(providers=providers, default_provider=config.llm_provider)
@@ -78,7 +79,7 @@ def list_provider_models(provider: str) -> ProviderModelsResponse:
     Ollama: pulled from ``/api/tags`` on the configured base URL.
     Gemini: ``GET /v1beta/models`` (requires the API key).
     OpenRouter: ``GET /api/v1/models`` (requires the API key).
-    NVIDIA: ``GET /v1/models``.
+    OpenAI-compatible: ``GET <openai_base_url>/models``.
 
     On any network/parse failure we return an empty list rather than
     raising — the GUI can still let the user type a model name manually.
@@ -123,14 +124,18 @@ def list_provider_models(provider: str) -> ProviderModelsResponse:
                     }
                 ),
             )
-        if provider in {"openrouter", "nvidia"}:
+        if provider in {"openrouter", "openai"}:
             api_key = getattr(config, f"{provider}_api_key")
             if not api_key:
                 return ProviderModelsResponse(provider=provider, models=[])
+            if provider == "openrouter":
+                models_url = "https://openrouter.ai/api/v1/models"
+            else:
+                if not config.openai_base_url.strip():
+                    return ProviderModelsResponse(provider=provider, models=[])
+                models_url = openai_models_url(config.openai_base_url)
             response = httpx.get(
-                "https://openrouter.ai/api/v1/models"
-                if provider == "openrouter"
-                else "https://integrate.api.nvidia.com/v1/models",
+                models_url,
                 headers={"Authorization": f"Bearer {api_key}"},
                 timeout=10.0,
             )
@@ -157,8 +162,9 @@ def check_provider_runtime(
     ollama_base_url: str | None = None,
     gemini_api_key: str | None = None,
     openrouter_api_key: str | None = None,
-    nvidia_api_key: str | None = None,
-    nvidia_model: str | None = None,
+    openai_base_url: str | None = None,
+    openai_api_key: str | None = None,
+    openai_model: str | None = None,
 ) -> ProviderCheckResponse:
     """Synchronously verify a provider is reachable."""
     config = app_config.get_config()
@@ -207,15 +213,17 @@ def check_provider_runtime(
         except (httpx.HTTPError, OSError) as error:
             raise ExternalServiceError(f"OpenRouter check failed: {error}") from error
         return ProviderCheckResponse(provider=provider, ok=True)
-    if provider == "nvidia":
-        api_key = nvidia_api_key or config.nvidia_api_key
-        model = nvidia_model or config.nvidia_model
+    if provider == "openai":
+        base_url = (openai_base_url or config.openai_base_url).strip()
+        api_key = openai_api_key or config.openai_api_key
+        model = openai_model or config.openai_model
+        if not base_url:
+            raise ExternalServiceError("OpenAI-compatible base URL is not configured.")
         if not api_key:
-            raise ExternalServiceError("NVIDIA API key is not configured.")
+            raise ExternalServiceError("OpenAI-compatible API key is not configured.")
         try:
-            # The model catalog is public; use inference to actually verify the key.
             response = httpx.post(
-                "https://integrate.api.nvidia.com/v1/chat/completions",
+                openai_chat_url(base_url),
                 headers={"Authorization": f"Bearer {api_key}"},
                 json={
                     "model": model,
@@ -230,8 +238,8 @@ def check_provider_runtime(
             detail = response_error_message(error.response).replace(api_key, "[redacted]")
             if "degraded" in detail.lower():
                 detail = f"Model '{model}' is temporarily unavailable (DEGRADED). Choose another model or try again later."
-            raise ExternalServiceError(f"NVIDIA check failed (HTTP {error.response.status_code}): {detail}") from error
+            raise ExternalServiceError(f"OpenAI-compatible check failed (HTTP {error.response.status_code}): {detail}") from error
         except (httpx.HTTPError, OSError) as error:
-            raise ExternalServiceError(f"NVIDIA check failed: {error}") from error
+            raise ExternalServiceError(f"OpenAI-compatible check failed: {error}") from error
         return ProviderCheckResponse(provider=provider, ok=True)
     raise ExternalServiceError(f"Unknown provider: {provider}")

@@ -46,7 +46,8 @@ const providerOptions = computed(() => [
   { value: '', label: t('default_configured_provider') },
   { value: 'ollama', label: t('ollama_local') },
   { value: 'gemini', label: t('google_gemini') },
-  { value: 'openrouter', label: t('openrouter_api') }
+  { value: 'openrouter', label: t('openrouter_api') },
+  { value: 'openai', label: t('openai') }
 ])
 
 const advancedOpen = ref(false)
