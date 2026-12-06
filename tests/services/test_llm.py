@@ -12,6 +12,7 @@ from src.services.llm import get_llm, reset_llm
 from src.services.llm.base import JOB_LOGGER_NAME, BaseProvider
 from src.services.llm.cancellation import GenerationCancelledError, cancellation_scope
 from src.services.llm.fallback import FallbackProvider
+from src.services.llm.gemini import GeminiProvider
 from src.services.llm.ollama import OllamaProvider
 
 
@@ -160,6 +161,109 @@ class TestLLMService:
                 mock_config, "gemini", {"candidates": [{"content": {"parts": [{"text": "translated"}]}}]}
             )
             assert result == "translated"
+
+    def test_gemini_gemma4_sets_minimal_thinking_level_and_gemini_omits_it(self):
+        def payload_for_model(model_name: str) -> dict:
+            with (
+                patch("src.services.llm.gemini.config") as provider_config,
+                patch("src.services.llm.base.config") as base_config,
+            ):
+                provider_config.gemini_api_key = "test-key"
+                provider_config.gemini_model = model_name
+                base_config.translation_temperature = 0.3
+                base_config.translation_max_tokens = 8192
+                base_config.max_retries = 0
+                provider = GeminiProvider()
+                mock_response = MagicMock()
+                mock_response.is_success = True
+                mock_response.status_code = 200
+                mock_response.json.return_value = {"candidates": [{"content": {"parts": [{"text": "ok"}]}}]}
+                with (
+                    patch("src.services.llm.base.httpx.Client") as mock_client,
+                    patch("src.services.llm.base.log_api_request_sent", return_value="test-call-id"),
+                    patch("src.services.llm.base.log_api_request_received"),
+                ):
+                    mock_client.return_value.post.return_value = mock_response
+                    provider.generate("system", "user", "translate")
+                    return mock_client.return_value.post.call_args.kwargs["json"]
+
+        gemma_dense = payload_for_model("gemma-4-31b-it")
+        gemma_moe = payload_for_model("models/gemma-4-26b-a4b-it")
+        gemini_payload = payload_for_model("gemini-2.5-flash")
+
+        assert gemma_dense["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "MINIMAL"}
+        assert gemma_moe["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "MINIMAL"}
+        assert "thinkingConfig" not in gemini_payload["generationConfig"]
+
+    def test_gemini_gemma4_paces_rapid_consecutive_requests(self):
+        with (
+            patch("src.services.llm.gemini.config") as provider_config,
+            patch("src.services.llm.base.config") as base_config,
+            patch("src.services.llm.base.httpx.Client") as mock_client,
+            patch("src.services.llm.base.log_api_request_sent", return_value="test-call-id"),
+            patch("src.services.llm.base.log_api_request_received"),
+            patch("src.services.llm.gemini.wait_for_retry") as pace_wait,
+            patch(
+                "src.services.llm.gemini.time.monotonic",
+                side_effect=[100.0, 100.5, 101.0, 101.2, 101.5, 101.5, 104.7, 105.0, 105.2],
+            ),
+        ):
+            provider_config.gemini_api_key = "test-key"
+            provider_config.gemini_model = "gemma-4-31b-it"
+            base_config.translation_temperature = 0.3
+            base_config.translation_max_tokens = 8192
+            base_config.max_retries = 0
+            mock_response = MagicMock()
+            mock_response.is_success = True
+            mock_response.status_code = 200
+            mock_response.json.return_value = {"candidates": [{"content": {"parts": [{"text": "ok"}]}}]}
+            mock_client.return_value.post.return_value = mock_response
+
+            provider = GeminiProvider()
+            provider.generate("system", "user", "translate")
+            provider.generate("system", "user", "translate")
+
+            pace_wait.assert_called_once()
+            assert pace_wait.call_args.args[0] == pytest.approx(3.2)
+
+    def test_rate_limit_429_respects_retry_after_and_uses_longer_backoff(self):
+        def make_429(headers: dict[str, str], message: str) -> MagicMock:
+            resp = MagicMock()
+            resp.is_success = False
+            resp.status_code = 429
+            resp.headers = headers
+            resp.json.return_value = {"error": {"message": message}}
+            return resp
+
+        ok_resp = MagicMock()
+        ok_resp.is_success = True
+        ok_resp.status_code = 200
+        ok_resp.json.return_value = {"candidates": [{"content": {"parts": [{"text": "ok"}]}}]}
+
+        with (
+            patch("src.services.llm.gemini.config") as provider_config,
+            patch("src.services.llm.base.config") as base_config,
+            patch("src.services.llm.base.httpx.Client") as mock_client,
+            patch("src.services.llm.base.log_api_request_sent", return_value="test-call-id"),
+            patch("src.services.llm.base.log_api_request_received"),
+            patch("src.services.llm.base.log_error"),
+            patch("src.services.llm.base.time.sleep") as sleep,
+        ):
+            provider_config.gemini_api_key = "test-key"
+            provider_config.gemini_model = "gemini-2.5-flash"
+            base_config.translation_temperature = 0.3
+            base_config.translation_max_tokens = 8192
+            base_config.max_retries = 3
+            mock_client.return_value.post.side_effect = [
+                make_429({"Retry-After": "33"}, "Rate limit"),
+                make_429({}, "Quota exceeded. Please retry in 12.5s."),
+                make_429({}, "RESOURCE_EXHAUSTED"),
+                ok_resp,
+            ]
+
+            provider = GeminiProvider()
+            assert provider.generate("system", "user", "translate") == "ok"
+            assert [call.args[0] for call in sleep.call_args_list] == [34.0, 13.5, 60.0]
 
     def test_gemini_missing_key(self):
         with patch("src.services.llm.gemini.config") as mock_config:

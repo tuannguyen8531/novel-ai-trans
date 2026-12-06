@@ -1,9 +1,11 @@
 """Gemini provider — Google AI API via HTTP."""
 
 import time
+from typing import Any
 
 from src.config import config
 from src.services.llm.base import BaseProvider
+from src.services.llm.cancellation import wait_for_retry
 
 BLOCKED_CATEGORIES = [
     "HARM_CATEGORY_HATE_SPEECH",
@@ -11,9 +13,22 @@ BLOCKED_CATEGORIES = [
     "HARM_CATEGORY_HARASSMENT",
     "HARM_CATEGORY_SEXUALLY_EXPLICIT",
 ]
+_GEMMA4_MIN_INTERVAL_SECONDS = 4.2
+
+
+def _is_gemma4_model(model: str) -> bool:
+    """Return whether *model* belongs to the Gemma 4 family."""
+    normalized = model.strip().lower().removeprefix("models/")
+    return normalized.startswith("gemma-4")
 
 
 class GeminiProvider(BaseProvider):
+    _RATE_LIMIT_BACKOFF_DELAYS: tuple[float, ...] = (20.0, 40.0, 60.0)
+
+    def __init__(self, temperature: float | None = None, max_tokens: int | None = None) -> None:
+        super().__init__(temperature=temperature, max_tokens=max_tokens)
+        self._last_request_at: float | None = None
+
     @property
     def provider_name(self) -> str:
         return "gemini"
@@ -22,22 +37,34 @@ class GeminiProvider(BaseProvider):
         if not config.gemini_api_key:
             raise ValueError("GEMINI_API_KEY is not set in .env")
 
+        is_gemma4 = _is_gemma4_model(config.gemini_model)
+        if is_gemma4 and self._last_request_at is not None:
+            remaining = _GEMMA4_MIN_INTERVAL_SECONDS - (time.monotonic() - self._last_request_at)
+            if remaining > 0:
+                wait_for_retry(remaining)
+
         url = (
             f"https://generativelanguage.googleapis.com/v1beta/"
             f"models/{config.gemini_model}:generateContent"
             f"?key={config.gemini_api_key}"
         )
+        generation_config: dict[str, Any] = {
+            "temperature": self.generation_temperature(call_type),
+            "maxOutputTokens": self.generation_max_tokens(call_type),
+        }
+        if is_gemma4:
+            # Suppress Gemma 4's default thought-token generation so free-tier calls stay fast.
+            generation_config["thinkingConfig"] = {"thinkingLevel": "MINIMAL"}
+
         payload = {
             "system_instruction": {"parts": [{"text": system_prompt}]},
             "contents": [{"parts": [{"text": user_prompt}]}],
-            "generationConfig": {
-                "temperature": self.generation_temperature(call_type),
-                "maxOutputTokens": self.generation_max_tokens(call_type),
-            },
+            "generationConfig": generation_config,
             "safetySettings": [{"category": cat, "threshold": "BLOCK_NONE"} for cat in BLOCKED_CATEGORIES],
         }
 
         start = time.monotonic()
+        self._last_request_at = start
         call_id = self._log_request_sent(
             call_type=call_type,
             url=url.split("?")[0],
