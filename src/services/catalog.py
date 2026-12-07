@@ -88,9 +88,8 @@ def load_warning_chapters(
             if not output_path.exists():
                 output_path = output_directory / f"chapter_{chapter}.txt"
             try:
-                output_bytes = output_path.read_bytes()
-                fingerprint = content_hash(output_bytes)
-                translation = output_bytes.decode("utf-8")
+                translation = output_path.read_text(encoding="utf-8")
+                fingerprint = content_hash(translation)
             except OSError, UnicodeDecodeError:
                 continue
 

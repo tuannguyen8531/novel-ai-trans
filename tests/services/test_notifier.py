@@ -345,14 +345,15 @@ class FormatRunFooterTest(unittest.TestCase):
         self.assertEqual(footer.split("\n")[2], "Runtime: 0s")
 
     def test_footer_formats_non_zero_duration_units(self) -> None:
-        with patch.object(notifier_module.time, "time", return_value=0.0):
-            self.assertEqual(format_run_footer(-90_605).split("\n")[2], "Runtime: 1d 1h 10m 5s")
+        base_now = 1_000_000.0
+        with patch.object(notifier_module.time, "time", return_value=base_now):
+            self.assertEqual(format_run_footer(base_now - 90_605).split("\n")[2], "Runtime: 1d 1h 10m 5s")
 
-        with patch.object(notifier_module.time, "time", return_value=0.0):
-            self.assertEqual(format_run_footer(-3_605).split("\n")[2], "Runtime: 1h 5s")
+        with patch.object(notifier_module.time, "time", return_value=base_now):
+            self.assertEqual(format_run_footer(base_now - 3_605).split("\n")[2], "Runtime: 1h 5s")
 
-        with patch.object(notifier_module.time, "time", return_value=0.0):
-            self.assertEqual(format_run_footer(-310).split("\n")[2], "Runtime: 5m 10s")
+        with patch.object(notifier_module.time, "time", return_value=base_now):
+            self.assertEqual(format_run_footer(base_now - 310).split("\n")[2], "Runtime: 5m 10s")
 
 
 class ModuleReloadTest(unittest.TestCase):

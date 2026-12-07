@@ -47,9 +47,12 @@ def client():
         original = _config.get_config()
         _config.set_default(snapshot)
         try:
+            env = {"API_HOST": "127.0.0.1", "CORS_ORIGINS": "http://localhost:5173"}
+            if system_root := os.environ.get("SYSTEMROOT"):
+                env["SYSTEMROOT"] = system_root
             with patch.dict(
                 os.environ,
-                {"API_HOST": "127.0.0.1", "CORS_ORIGINS": "http://localhost:5173"},
+                env,
                 clear=True,
             ):
                 app = create_app(

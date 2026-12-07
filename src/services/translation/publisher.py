@@ -207,7 +207,7 @@ def _stage_path(destination: Path, transaction_id: str) -> Path:
 
 def _write_stage(path: Path, content: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("x", encoding="utf-8") as target:
+    with path.open("x", encoding="utf-8", newline="\n") as target:
         target.write(content)
         target.flush()
         os.fsync(target.fileno())

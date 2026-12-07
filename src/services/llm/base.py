@@ -6,6 +6,7 @@ Shared logic (HTTP client, retry, logging) lives here.
 """
 
 import logging
+import re
 import time
 from abc import ABC, abstractmethod
 
@@ -25,6 +26,7 @@ _RETRYABLE_ERROR_MARKERS = (
     "503",
     "500",
     "rate",
+    "resource_exhausted",
     "internal",
     "timeout",
     "timed out",
@@ -33,6 +35,34 @@ _RETRYABLE_ERROR_MARKERS = (
     "network",
     "degraded",
 )
+_BACKOFF_DELAYS: tuple[float, ...] = (5, 10, 20)
+_RETRY_IN_SECONDS_RE = re.compile(r"retry in (\d+(?:\.\d+)?)s", re.IGNORECASE)
+
+
+class _RateLimitError(RuntimeError):
+    """HTTP 429 error carrying an optional server-suggested retry delay."""
+
+    def __init__(self, message: str, retry_after: float | None = None) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
+def _parse_retry_after(response: httpx.Response, error_msg: str) -> float | None:
+    """Extract a bounded retry delay in seconds from headers or error text."""
+    header = response.headers.get("Retry-After") if hasattr(response, "headers") else None
+    raw_seconds: float | None = None
+    if isinstance(header, str) and header.strip():
+        try:
+            raw_seconds = float(header.strip())
+        except ValueError:
+            raw_seconds = None
+    if raw_seconds is None:
+        match = _RETRY_IN_SECONDS_RE.search(error_msg)
+        if match is not None:
+            raw_seconds = float(match.group(1))
+    if raw_seconds is None or raw_seconds <= 0:
+        return None
+    return min(max(raw_seconds + 1.0, 1.0), 120.0)
 
 
 def response_error_message(response: httpx.Response) -> str:
@@ -52,6 +82,8 @@ def response_error_message(response: httpx.Response) -> str:
 
 class BaseProvider(ABC):
     """Base class for LLM providers."""
+
+    _RATE_LIMIT_BACKOFF_DELAYS: tuple[float, ...] = _BACKOFF_DELAYS
 
     def __init__(
         self,
@@ -98,7 +130,6 @@ class BaseProvider(ABC):
     def generate(self, system_prompt: str, user_prompt: str, call_type: str) -> str:
         """Generate text with auto-retry on rate limits."""
         max_retries = config.max_retries
-        backoff_delays = [5, 10, 20]
 
         for attempt in range(max_retries + 1):
             check_cancelled()
@@ -137,7 +168,7 @@ class BaseProvider(ABC):
                 is_retryable = self._is_retryable_generation_error(e, error_msg)
 
                 if is_retryable and attempt < max_retries:
-                    delay = backoff_delays[min(attempt, len(backoff_delays) - 1)]
+                    delay = self._retry_delay(e, error_msg, attempt)
                     _job_logger.info(
                         "%s (%s) failed: %s. Retrying in %ss (%s/%s)...",
                         self.provider_name,
@@ -175,6 +206,16 @@ class BaseProvider(ABC):
             return True
         lowered = error_msg.lower()
         return any(marker in lowered for marker in _RETRYABLE_ERROR_MARKERS)
+
+    def _retry_delay(self, error: RuntimeError | httpx.HTTPError, error_msg: str, attempt: int) -> float:
+        if isinstance(error, _RateLimitError) and error.retry_after is not None:
+            return error.retry_after
+        lowered = error_msg.lower()
+        is_rate_limit = isinstance(error, _RateLimitError) or any(
+            marker in lowered for marker in ("429", "rate", "resource_exhausted")
+        )
+        delays = self._RATE_LIMIT_BACKOFF_DELAYS if is_rate_limit else _BACKOFF_DELAYS
+        return delays[min(attempt, len(delays) - 1)]
 
     @abstractmethod
     def _do_generate(self, system_prompt: str, user_prompt: str, call_type: str) -> str:
@@ -221,7 +262,10 @@ class BaseProvider(ABC):
             return
 
         error_msg = response_error_message(response)
-        raise RuntimeError(f"{self.provider_name} API error ({response.status_code}): {error_msg}")
+        message = f"{self.provider_name} API error ({response.status_code}): {error_msg}"
+        if response.status_code == 429:
+            raise _RateLimitError(message, retry_after=_parse_retry_after(response, error_msg))
+        raise RuntimeError(message)
 
     def close(self):
         """Close the HTTP client."""
