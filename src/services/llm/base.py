@@ -9,6 +9,7 @@ import logging
 import re
 import time
 from abc import ABC, abstractmethod
+from typing import Any
 
 import httpx2 as httpx
 
@@ -37,6 +38,17 @@ _RETRYABLE_ERROR_MARKERS = (
 )
 _BACKOFF_DELAYS: tuple[float, ...] = (5, 10, 20)
 _RETRY_IN_SECONDS_RE = re.compile(r"retry in (\d+(?:\.\d+)?)s", re.IGNORECASE)
+_THINK_TAG_RE = re.compile(r"^<think>.*?</think>\s*", re.DOTALL)
+
+
+def strip_reasoning_prefix(content: str) -> str:
+    """Strip inline thought blocks emitted by some reasoning models in ``content``."""
+    cleaned = content.strip()
+    if cleaned.startswith("<|channel>thought") and "<channel|>" in cleaned:
+        cleaned = cleaned.partition("<channel|>")[2].strip()
+    if cleaned.startswith("<think>"):
+        cleaned = _THINK_TAG_RE.sub("", cleaned).strip()
+    return cleaned
 
 
 class _RateLimitError(RuntimeError):
@@ -255,6 +267,15 @@ class BaseProvider(ABC):
             status_code=status_code,
             duration_ms=duration_ms,
         )
+
+    def _extract_text_content(self, content: Any) -> str:
+        """Validate, strip inline reasoning, and return non-empty response text."""
+        if not isinstance(content, str) or not content.strip():
+            raise RuntimeError(f"{self.provider_name} returned no content")
+        cleaned = strip_reasoning_prefix(content)
+        if not cleaned:
+            raise RuntimeError(f"{self.provider_name} returned no content")
+        return cleaned
 
     def _check_response(self, response: httpx.Response):
         """Check HTTP response and raise a readable error if it failed."""

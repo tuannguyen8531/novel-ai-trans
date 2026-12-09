@@ -49,4 +49,4 @@ class OllamaProvider(BaseProvider):
             duration_ms=duration,
         )
 
-        return data["message"]["content"].strip()
+        return self._extract_text_content(data.get("message", {}).get("content"))

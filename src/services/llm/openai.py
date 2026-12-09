@@ -1,12 +1,11 @@
 """OpenAI-compatible provider — works with OpenAI, TokenRouter, DeepSeek, Groq, and custom gateways."""
 
-import re
 import time
+from typing import Any
+from urllib.parse import urlparse
 
 from src.config import get_active_config
-from src.services.llm.base import BaseProvider
-
-_THINK_TAG_RE = re.compile(r"^<think>.*?</think>\s*", re.DOTALL)
+from src.services.llm.base import STRUCTURED_JSON_CALL_TYPES, BaseProvider
 
 
 def normalize_openai_base_url(base_url: str) -> str:
@@ -27,14 +26,11 @@ def openai_models_url(base_url: str) -> str:
     return f"{normalize_openai_base_url(base_url)}/models"
 
 
-def _strip_reasoning_prefix(content: str) -> str:
-    """Strip inline thought blocks emitted by some reasoning models in ``content``."""
-    cleaned = content.strip()
-    if cleaned.startswith("<|channel>thought") and "<channel|>" in cleaned:
-        cleaned = cleaned.partition("<channel|>")[2].strip()
-    if cleaned.startswith("<think>"):
-        cleaned = _THINK_TAG_RE.sub("", cleaned).strip()
-    return cleaned
+def _is_ollama_openai_endpoint(url: str) -> bool:
+    """Return whether *url* targets an Ollama OpenAI-compatible endpoint."""
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    return host in {"ollama.com", "www.ollama.com"} or parsed.port == 11434
 
 
 class OpenAIProvider(BaseProvider):
@@ -50,7 +46,7 @@ class OpenAIProvider(BaseProvider):
             raise ValueError("OPENAI_API_KEY is not set in .env")
 
         url = openai_chat_url(config.openai_base_url)
-        payload = {
+        payload: dict[str, Any] = {
             "model": config.openai_model,
             "messages": [
                 {"role": "system", "content": system_prompt},
@@ -60,6 +56,9 @@ class OpenAIProvider(BaseProvider):
             "max_tokens": self.generation_max_tokens(call_type),
             "stream": False,
         }
+        if call_type in STRUCTURED_JSON_CALL_TYPES and _is_ollama_openai_endpoint(url):
+            payload["response_format"] = {"type": "json_object"}
+            payload["reasoning_effort"] = "none"
         start = time.monotonic()
         call_id = self._log_request_sent(call_type=call_type, url=url, request_body=payload)
         response = self._client_instance.post(
@@ -81,9 +80,4 @@ class OpenAIProvider(BaseProvider):
 
         choices = data.get("choices", [])
         content = choices[0].get("message", {}).get("content") if choices else None
-        if not isinstance(content, str) or not content.strip():
-            raise RuntimeError("OpenAI-compatible provider returned no content")
-        cleaned = _strip_reasoning_prefix(content)
-        if not cleaned:
-            raise RuntimeError("OpenAI-compatible provider returned no content")
-        return cleaned
+        return self._extract_text_content(content)

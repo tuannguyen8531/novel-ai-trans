@@ -138,3 +138,43 @@ def test_factory_accepts_openai_as_primary_and_fallback(primary, fallback):
             assert service.provider_name == (f"{primary}+{fallback}" if fallback else primary)
     finally:
         reset_llm()
+
+
+@pytest.mark.parametrize("call_type", ["learn", "address", "review", "localize"])
+def test_openai_ollama_endpoint_matches_ollama_structured_json_mode(provider, call_type):
+    def respond(request):
+        body = json.loads(request.content)
+        assert str(request.url) == "https://ollama.com/v1/chat/completions"
+        assert body["response_format"] == {"type": "json_object"}
+        assert body["reasoning_effort"] == "none"
+        return httpx.Response(200, json={"choices": [{"message": {"content": "{}"}}]})
+
+    provider._client = httpx.Client(transport=httpx.MockTransport(respond))
+    with config_scope(
+        Config(
+            llm_provider="openai",
+            openai_base_url="https://ollama.com/v1",
+            openai_api_key="ollama-key",
+            openai_model="gemma4:31b",
+        )
+    ):
+        assert provider.generate("system", "user", call_type) == "{}"
+
+
+def test_openai_ollama_endpoint_omits_json_mode_for_translate(provider):
+    def respond(request):
+        body = json.loads(request.content)
+        assert "response_format" not in body
+        assert "reasoning_effort" not in body
+        return httpx.Response(200, json={"choices": [{"message": {"content": "translated"}}]})
+
+    provider._client = httpx.Client(transport=httpx.MockTransport(respond))
+    with config_scope(
+        Config(
+            llm_provider="openai",
+            openai_base_url="https://ollama.com/v1",
+            openai_api_key="ollama-key",
+            openai_model="gemma4:31b",
+        )
+    ):
+        assert provider.generate("system", "user", "translate") == "translated"

@@ -53,4 +53,4 @@ class OpenRouterProvider(BaseProvider):
         choices = data.get("choices", [])
         if not choices:
             raise RuntimeError(f"OpenRouter returned no choices: {data}")
-        return choices[0]["message"]["content"].strip()
+        return self._extract_text_content(choices[0].get("message", {}).get("content"))
