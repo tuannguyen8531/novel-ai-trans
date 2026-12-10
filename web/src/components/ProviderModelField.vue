@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { RefreshCw } from '@lucide/vue'
-import { useProviderModels } from '@/composables/models'
+import { useModelPricing, useProviderModels } from '@/composables/models'
 import CustomSelect from '@/components/common/CustomSelect.vue'
 import { t } from '@/i18n'
+import { formatUsd } from '@/usage'
 
 const props = defineProps<{
   provider: 'ollama' | 'gemini' | 'openrouter' | 'openai'
   modelValue: string
+  baseUrl?: string
   label?: string
 }>()
 
@@ -16,6 +18,11 @@ const emit = defineEmits<{
 }>()
 
 const { models, loading, loadError, refresh } = useProviderModels(() => props.provider)
+const { pricing } = useModelPricing(
+  () => props.provider,
+  () => props.modelValue,
+  () => props.baseUrl ?? ''
+)
 
 const knownModel = computed(() => models.value.includes(props.modelValue))
 
@@ -44,6 +51,23 @@ const onInput = (event: Event) => {
 }
 
 const refreshLabel = computed(() => (loading.value ? t('refreshing') : t('refresh')))
+
+const pricingHint = computed(() => {
+  const p = pricing.value
+  if (!p || !props.modelValue.trim()) return ''
+  if (!p.priced || p.input_per_million === null || p.output_per_million === null) {
+    return t('pricing_unavailable')
+  }
+  if (p.input_per_million === 0 && p.output_per_million === 0) {
+    return t('model_pricing_free')
+  }
+  const parts = [`Input ${formatUsd(p.input_per_million)}`]
+  if (p.cache_read_per_million !== null) {
+    parts.push(`Cache ${formatUsd(p.cache_read_per_million)}`)
+  }
+  parts.push(`Output ${formatUsd(p.output_per_million)}`)
+  return `${parts.join(' · ')} / 1M tokens`
+})
 </script>
 
 <template>
@@ -74,6 +98,9 @@ const refreshLabel = computed(() => (loading.value ? t('refreshing') : t('refres
         <span>{{ refreshLabel }}</span>
       </button>
     </div>
+    <p v-if="pricingHint" class="pricing-hint">
+      {{ pricingHint }}
+    </p>
     <p v-if="loadError" class="error" style="margin-top: 0.25rem; font-size: 0.85rem;">
       {{ loadError }}
     </p>
@@ -106,6 +133,14 @@ const refreshLabel = computed(() => (loading.value ? t('refreshing') : t('refres
 .btn-refresh-models {
   flex-shrink: 0;
   white-space: nowrap;
+}
+
+.pricing-hint {
+  margin: 0.1rem 0 0;
+  font-size: 0.78rem;
+  font-family: var(--font-mono, monospace);
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-muted);
 }
 
 @media (max-width: 768px) {

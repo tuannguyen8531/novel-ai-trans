@@ -81,6 +81,16 @@ export interface ExchangeRateResponse {
   updated_at: string | null
 }
 
+export interface ModelPricingResponse {
+  provider: string
+  model: string
+  priced: boolean
+  input_per_million: number | null
+  output_per_million: number | null
+  cache_read_per_million: number | null
+  cache_write_per_million: number | null
+}
+
 export interface UsageSummary {
   prompt_tokens: number
   completion_tokens: number

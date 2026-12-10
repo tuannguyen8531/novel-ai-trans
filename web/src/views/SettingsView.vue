@@ -422,6 +422,7 @@ async function saveTelegramSettings() {
             <ProviderModelField
               :key="`ollama-${providerRefreshKey}`"
               provider="ollama"
+              :base-url="providerForm.ollama_base_url"
               :label="$t('default_model')"
               :model-value="providerForm.ollama_model"
               @update:model-value="(value: string) => providerForm.ollama_model = value"
@@ -594,6 +595,7 @@ async function saveTelegramSettings() {
             <ProviderModelField
               :key="`openai-${providerRefreshKey}`"
               provider="openai"
+              :base-url="providerForm.openai_base_url"
               :label="$t('default_model')"
               :model-value="providerForm.openai_model"
               @update:model-value="(value: string) => providerForm.openai_model = value"

@@ -133,6 +133,16 @@ class ExchangeRateResponse(BaseModel):
     updated_at: str | None = None
 
 
+class ModelPricingResponse(BaseModel):
+    provider: str
+    model: str
+    priced: bool
+    input_per_million: float | None = None
+    output_per_million: float | None = None
+    cache_read_per_million: float | None = None
+    cache_write_per_million: float | None = None
+
+
 class SettingsPersistResponse(BaseModel):
     path: str
     changed_keys: list[str]

@@ -14,6 +14,7 @@ import type {
   HealthResponse,
   JobListResponse,
   JobModel,
+  ModelPricingResponse,
   NovelChapterStatus,
   NovelDetail,
   NovelMetadataResponse,
@@ -103,6 +104,11 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 export const api = {
   health: () => request<HealthResponse>('/api/health'),
   getExchangeRate: () => request<ExchangeRateResponse>('/api/exchange-rate'),
+  getModelPricing: (provider: string, model: string, baseUrl = '') => {
+    const params = new URLSearchParams({ provider, model })
+    if (baseUrl.trim()) params.set('base_url', baseUrl.trim())
+    return request<ModelPricingResponse>(`/api/providers/pricing?${params.toString()}`)
+  },
   getSettings: () => request<Settings>('/api/settings'),
   patchSettings: (patch: SettingsPatch) =>
     request<Settings>('/api/settings', {

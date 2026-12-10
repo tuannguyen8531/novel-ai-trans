@@ -4,13 +4,25 @@ from __future__ import annotations
 
 from typing import Any
 
-from src.domain.pricing import UsageSummary, format_usd, merge_usage_summaries
+from src.domain.pricing import ModelPricing, UsageSummary, format_usd, merge_usage_summaries
 from src.services.exchange import ExchangeRate, get_usd_vnd_rate
+from src.services.llm.pricing import resolve_model_pricing
 
 
 def get_exchange_rate(*, allow_network: bool = True) -> ExchangeRate | None:
     """Return the cached USD -> VND exchange rate."""
     return get_usd_vnd_rate(allow_network=allow_network)
+
+
+def get_model_pricing(
+    *,
+    provider: str,
+    model: str,
+    base_url: str = "",
+    allow_network: bool = True,
+) -> ModelPricing | None:
+    """Return cached USD per-1M-token pricing for a provider/model pair."""
+    return resolve_model_pricing(provider=provider, model=model, base_url=base_url, allow_network=allow_network)
 
 
 def coerce_usage(value: UsageSummary | dict[str, Any] | None) -> UsageSummary | None:
@@ -43,10 +55,12 @@ def format_usage_line(value: UsageSummary | dict[str, Any] | None) -> str:
 
 __all__ = [
     "ExchangeRate",
+    "ModelPricing",
     "UsageSummary",
     "coerce_usage",
     "combine_usage",
     "format_usage_line",
     "format_usd",
     "get_exchange_rate",
+    "get_model_pricing",
 ]
