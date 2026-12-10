@@ -40,6 +40,7 @@ def translate_chapter(
     publish: PublishChapter,
     genres: list[str] | None = None,
     title_catalog: Mapping[int, str] | None = None,
+    novel_title: str = "",
     clock: Callable[[], float] = time.time,
     cancel_event: Event | None = None,
 ) -> tuple[bool, int, float, int]:
@@ -58,6 +59,7 @@ def translate_chapter(
             chapter_number=chapter,
             genres=genres,
             title_catalog=title_catalog,
+            novel_title=novel_title,
         )
     )
     elapsed = clock() - started_at

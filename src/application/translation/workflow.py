@@ -279,6 +279,7 @@ class TranslationWorkflow:
                     target_language=target,
                     genres=genres,
                     title_catalog=title_catalog,
+                    novel_title=profile.title,
                     graph=graph,
                     storage=self.storage,
                     publish=publish,

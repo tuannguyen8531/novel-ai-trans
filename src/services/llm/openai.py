@@ -1,12 +1,10 @@
-"""OpenAI-compatible provider — works with OpenAI, TokenRouter, DeepSeek, Groq, and custom gateways."""
+"""OpenAI-compatible provider — works with OpenAI, OpenRouter, TokenRouter, DeepSeek, Groq, and custom gateways."""
 
-import re
 import time
+from typing import Any
 
 from src.config import get_active_config
 from src.services.llm.base import BaseProvider
-
-_THINK_TAG_RE = re.compile(r"^<think>.*?</think>\s*", re.DOTALL)
 
 
 def normalize_openai_base_url(base_url: str) -> str:
@@ -27,31 +25,30 @@ def openai_models_url(base_url: str) -> str:
     return f"{normalize_openai_base_url(base_url)}/models"
 
 
-def _strip_reasoning_prefix(content: str) -> str:
-    """Strip inline thought blocks emitted by some reasoning models in ``content``."""
-    cleaned = content.strip()
-    if cleaned.startswith("<|channel>thought") and "<channel|>" in cleaned:
-        cleaned = cleaned.partition("<channel|>")[2].strip()
-    if cleaned.startswith("<think>"):
-        cleaned = _THINK_TAG_RE.sub("", cleaned).strip()
-    return cleaned
-
-
 class OpenAIProvider(BaseProvider):
+    _provider_name: str = "openai"
+    _fixed_base_url: str | None = None
+    _api_key_attr: str = "openai_api_key"
+    _model_attr: str = "openai_model"
+    _api_key_env: str = "OPENAI_API_KEY"
+
     @property
     def provider_name(self) -> str:
-        return "openai"
+        return self._provider_name
 
     def _do_generate(self, system_prompt: str, user_prompt: str, call_type: str) -> str:
         config = get_active_config()
-        if not config.openai_base_url or not config.openai_base_url.strip():
+        base_url = self._fixed_base_url if self._fixed_base_url is not None else config.openai_base_url
+        if not base_url or not base_url.strip():
             raise ValueError("OPENAI_BASE_URL is not configured")
-        if not config.openai_api_key:
-            raise ValueError("OPENAI_API_KEY is not set in .env")
+        api_key = getattr(config, self._api_key_attr)
+        if not api_key:
+            raise ValueError(f"{self._api_key_env} is not set in .env")
+        model = getattr(config, self._model_attr)
 
-        url = openai_chat_url(config.openai_base_url)
-        payload = {
-            "model": config.openai_model,
+        url = openai_chat_url(base_url)
+        payload: dict[str, Any] = {
+            "model": model,
             "messages": [
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_prompt},
@@ -60,12 +57,13 @@ class OpenAIProvider(BaseProvider):
             "max_tokens": self.generation_max_tokens(call_type),
             "stream": False,
         }
+
         start = time.monotonic()
         call_id = self._log_request_sent(call_type=call_type, url=url, request_body=payload)
         response = self._client_instance.post(
             url,
             json=payload,
-            headers={"Authorization": f"Bearer {config.openai_api_key}"},
+            headers={"Authorization": f"Bearer {api_key}"},
         )
         duration = (time.monotonic() - start) * 1000
         self._check_response(response)
@@ -81,9 +79,4 @@ class OpenAIProvider(BaseProvider):
 
         choices = data.get("choices", [])
         content = choices[0].get("message", {}).get("content") if choices else None
-        if not isinstance(content, str) or not content.strip():
-            raise RuntimeError("OpenAI-compatible provider returned no content")
-        cleaned = _strip_reasoning_prefix(content)
-        if not cleaned:
-            raise RuntimeError("OpenAI-compatible provider returned no content")
-        return cleaned
+        return self._extract_text_content(content)

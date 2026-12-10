@@ -8,12 +8,15 @@ from unittest.mock import MagicMock, patch
 import httpx2 as httpx
 import pytest
 
+from src.application.config import config_scope
+from src.config import Config
 from src.services.llm import get_llm, reset_llm
 from src.services.llm.base import JOB_LOGGER_NAME, BaseProvider
 from src.services.llm.cancellation import GenerationCancelledError, cancellation_scope
 from src.services.llm.fallback import FallbackProvider
 from src.services.llm.gemini import GeminiProvider
 from src.services.llm.ollama import OllamaProvider
+from src.services.llm.openrouter import OpenRouterProvider
 
 
 class TestLLMService:
@@ -68,7 +71,7 @@ class TestLLMService:
             mock_config.fallback_provider = "openrouter"
             mock_config.openrouter_api_key = "test-key"
             mock_config.openrouter_model = "test-model"
-            provider_config_patch = "src.services.llm.openrouter.config"
+            provider_config_patch = "src.services.llm.openai.get_active_config"
             provider_config_attrs = {
                 "openrouter_api_key": "test-key",
                 "openrouter_model": "test-model",
@@ -83,8 +86,9 @@ class TestLLMService:
 
         with ExitStack() as stack:
             provider_config = stack.enter_context(patch(provider_config_patch))
+            target = provider_config.return_value if provider_config_patch.endswith("get_active_config") else provider_config
             for key, value in provider_config_attrs.items():
-                setattr(provider_config, key, value)
+                setattr(target, key, value)
             MockClient = stack.enter_context(patch("src.services.llm.base.httpx.Client"))
             MockClient.return_value.post.return_value = mock_response
             stack.enter_context(patch("src.services.llm.base.log_api_request_sent", return_value="test-call-id"))
@@ -280,6 +284,90 @@ class TestLLMService:
         with patch("src.services.llm.factory.config") as mock_config:
             result = self._mock_httpx_post(mock_config, "openrouter", {"choices": [{"message": {"content": "translated"}}]})
             assert result == "translated"
+
+    @pytest.mark.parametrize(
+        ("provider", "response_json"),
+        [
+            ("ollama", {"message": {"content": "<|channel>thought\nplan<channel|>translated"}}),
+            ("openrouter", {"choices": [{"message": {"content": "<think>plan</think>\ntranslated"}}]}),
+            ("gemini", {"candidates": [{"content": {"parts": [{"text": "<think>plan</think>\ntranslated"}]}}]}),
+        ],
+    )
+    def test_providers_strip_inline_reasoning_uniformly(self, provider, response_json):
+        with patch("src.services.llm.factory.config") as mock_config:
+            assert self._mock_httpx_post(mock_config, provider, response_json) == "translated"
+
+    @pytest.mark.parametrize(
+        ("provider", "response_json"),
+        [
+            ("ollama", {"message": {"content": None}}),
+            ("openrouter", {"choices": [{"message": {"content": None}}]}),
+            ("gemini", {"candidates": [{"content": {"parts": [{"text": "thinking", "thought": True}]}}]}),
+        ],
+    )
+    def test_providers_reject_empty_or_thought_only_responses(self, provider, response_json):
+        with (
+            patch("src.services.llm.factory.config") as mock_config,
+            pytest.raises(RuntimeError, match="returned no content"),
+        ):
+            self._mock_httpx_post(mock_config, provider, response_json)
+
+    def test_gemini_structured_calls_set_json_mime_type(self):
+        def payload_for_call(call_type: str) -> dict:
+            with (
+                patch("src.services.llm.gemini.config") as provider_config,
+                patch("src.services.llm.base.config") as base_config,
+            ):
+                provider_config.gemini_api_key = "test-key"
+                provider_config.gemini_model = "gemini-2.5-flash"
+                base_config.translation_temperature = 0.3
+                base_config.translation_max_tokens = 8192
+                base_config.llm_temperature = 0.0
+                base_config.llm_max_tokens = 4096
+                base_config.max_retries = 0
+                provider = GeminiProvider()
+                mock_response = MagicMock()
+                mock_response.is_success = True
+                mock_response.status_code = 200
+                mock_response.json.return_value = {"candidates": [{"content": {"parts": [{"text": "{}"}]}}]}
+                with (
+                    patch("src.services.llm.base.httpx.Client") as mock_client,
+                    patch("src.services.llm.base.log_api_request_sent", return_value="test-call-id"),
+                    patch("src.services.llm.base.log_api_request_received"),
+                ):
+                    mock_client.return_value.post.return_value = mock_response
+                    provider.generate("system", "user", call_type)
+                    return mock_client.return_value.post.call_args.kwargs["json"]
+
+        for call_type in ("learn", "address", "review", "localize"):
+            assert payload_for_call(call_type)["generationConfig"]["responseMimeType"] == "application/json"
+        assert "responseMimeType" not in payload_for_call("translate")["generationConfig"]
+
+    def test_openrouter_uses_openai_compatible_provider(self):
+        with config_scope(
+            Config(
+                llm_provider="openrouter",
+                openrouter_api_key="test-key",
+                openrouter_model="google/gemma-4-31b-it",
+                max_retries=0,
+            )
+        ):
+            provider = OpenRouterProvider()
+            mock_response = MagicMock()
+            mock_response.is_success = True
+            mock_response.status_code = 200
+            mock_response.json.return_value = {"choices": [{"message": {"content": "{}"}}]}
+            with (
+                patch("src.services.llm.base.httpx.Client") as mock_client,
+                patch("src.services.llm.base.log_api_request_sent", return_value="test-call-id"),
+                patch("src.services.llm.base.log_api_request_received"),
+            ):
+                mock_client.return_value.post.return_value = mock_response
+                assert provider.generate("system", "user", "learn") == "{}"
+                assert mock_client.return_value.post.call_args.args[0] == "https://openrouter.ai/api/v1/chat/completions"
+                payload = mock_client.return_value.post.call_args.kwargs["json"]
+                assert payload["model"] == "google/gemma-4-31b-it"
+                assert "reasoning" not in payload
 
     def test_http_timeout_is_retried_then_wrapped(self):
         with patch("src.services.llm.factory.config") as mock_config:

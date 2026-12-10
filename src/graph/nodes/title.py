@@ -10,6 +10,7 @@ def title_node(state: TranslationState) -> dict:
         state["source_text"],
         state["chapter_number"],
         state.get("title_catalog", {}),
+        novel_title=state.get("novel_title") or None,
     )
     if resolved is None:
         return {}

@@ -4,7 +4,7 @@ import time
 from typing import Any
 
 from src.config import config
-from src.services.llm.base import BaseProvider
+from src.services.llm.base import STRUCTURED_JSON_CALL_TYPES, BaseProvider
 from src.services.llm.cancellation import wait_for_retry
 
 BLOCKED_CATEGORIES = [
@@ -52,6 +52,8 @@ class GeminiProvider(BaseProvider):
             "temperature": self.generation_temperature(call_type),
             "maxOutputTokens": self.generation_max_tokens(call_type),
         }
+        if call_type in STRUCTURED_JSON_CALL_TYPES:
+            generation_config["responseMimeType"] = "application/json"
         if is_gemma4:
             # Suppress Gemma 4's default thought-token generation so free-tier calls stay fast.
             generation_config["thinkingConfig"] = {"thinkingLevel": "MINIMAL"}
@@ -91,4 +93,5 @@ class GeminiProvider(BaseProvider):
                 raise RuntimeError(f"Gemini blocked: {block_reason}")
             raise RuntimeError(f"Gemini returned no candidates: {data}")
         parts = candidates[0].get("content", {}).get("parts", [])
-        return "".join(p.get("text", "") for p in parts if not p.get("thought", False)).strip()
+        raw_text = "".join(p.get("text", "") for p in parts if not p.get("thought", False))
+        return self._extract_text_content(raw_text)

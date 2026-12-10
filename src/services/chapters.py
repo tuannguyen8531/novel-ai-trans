@@ -177,9 +177,12 @@ def strip_numeric_title_suffix(title: str) -> str:
     return base if part is not None else _normalize_title_text(title)
 
 
-def parse_chapter_heading(line: str) -> ParsedChapterTitle | None:
+def parse_chapter_heading(line: str, novel_title: str | None = None) -> ParsedChapterTitle | None:
     """Parse a numbered source heading and its possible trailing part marker."""
-    heading = _normalize_title_text(line.lstrip("\ufeff"))
+    raw = line.lstrip("\ufeff")
+    if novel_title:
+        raw = strip_leading_novel_title(raw, novel_title)
+    heading = _normalize_title_text(raw)
     for pattern in _HEADING_PREFIX_PATTERNS:
         match = pattern.match(heading)
         if not match:
@@ -201,6 +204,7 @@ def parse_chapter_heading(line: str) -> ParsedChapterTitle | None:
 def resolve_chapter_title_series(
     parsed: ParsedChapterTitle,
     catalog: Mapping[int, str] | None = None,
+    novel_title: str | None = None,
 ) -> ResolvedChapterTitle:
     """Confirm a trailing part only when an adjacent title supports a sequence."""
     if not parsed.candidate_key or not catalog:
@@ -210,7 +214,7 @@ def resolve_chapter_title_series(
         neighbor_line = catalog.get(neighbor_number)
         if not neighbor_line:
             continue
-        neighbor = parse_chapter_heading(neighbor_line)
+        neighbor = parse_chapter_heading(neighbor_line, novel_title=novel_title)
         if neighbor is None or neighbor.candidate_key != parsed.candidate_key:
             continue
 
@@ -227,10 +231,33 @@ def resolve_chapter_title_series(
     return ResolvedChapterTitle(parsed, parsed.title, None, False)
 
 
+def strip_leading_novel_title(heading: str, novel_title: str | None = None) -> str:
+    """Remove a duplicated novel-title prefix before a numbered chapter heading."""
+    cleaned = heading.strip()
+    if not cleaned or parse_chapter_heading(cleaned) is not None:
+        return cleaned
+
+    if novel_title:
+        stripped_novel = novel_title.strip()
+        if stripped_novel and cleaned.casefold().startswith(stripped_novel.casefold()):
+            remainder = cleaned[len(stripped_novel) :].lstrip(" \t-—–:：|/_")
+            if remainder and parse_chapter_heading(remainder) is not None:
+                return remainder
+        normalized_heading = _normalize_title_text(cleaned)
+        normalized_novel = _normalize_title_text(novel_title)
+        if normalized_novel and normalized_heading.casefold().startswith(normalized_novel.casefold()):
+            remainder = normalized_heading[len(normalized_novel) :].lstrip(" \t-—–:：|/_")
+            if remainder and parse_chapter_heading(remainder) is not None:
+                return remainder
+
+    return cleaned
+
+
 def split_leading_chapter_heading(
     text: str,
     chapter_number: int,
     catalog: Mapping[int, str] | None = None,
+    novel_title: str | None = None,
 ) -> tuple[ResolvedChapterTitle | None, str]:
     """Remove one numbered heading from the source text before chunking."""
     lines = text.splitlines(keepends=True)
@@ -238,11 +265,12 @@ def split_leading_chapter_heading(
     if first_index is None:
         return None, text
 
-    parsed = parse_chapter_heading(lines[first_index].strip())
+    first_line = lines[first_index].strip()
+    parsed = parse_chapter_heading(first_line, novel_title=novel_title)
     if parsed is None or parsed.number != chapter_number:
         return None, text
 
-    resolved = resolve_chapter_title_series(parsed, catalog)
+    resolved = resolve_chapter_title_series(parsed, catalog, novel_title=novel_title)
     remaining = [*lines[:first_index], *lines[first_index + 1 :]]
     while len(remaining) > first_index and not remaining[first_index].strip():
         remaining.pop(first_index)

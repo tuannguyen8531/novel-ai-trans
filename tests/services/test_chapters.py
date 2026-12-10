@@ -190,3 +190,62 @@ def test_numbered_chapter_with_notice_marker_is_not_filtered() -> None:
     assert chapters.is_obvious_non_chapter_title(titles[1])
     assert not chapters.is_obvious_non_chapter_title(titles[2])
     assert chapters.select_likely_chapters(titles, title_getter=lambda title: title) == titles[2:]
+
+
+def test_strip_leading_novel_title_removes_duplicated_prefix() -> None:
+    novel_title = "捡个女儿，总裁老婆还夜夜勾引我"
+    assert (
+        chapters.strip_leading_novel_title(
+            "捡个女儿，总裁老婆还夜夜勾引我 第564章 知道错了吗，错哪儿了",
+            novel_title,
+        )
+        == "第564章 知道错了吗，错哪儿了"
+    )
+    assert chapters.strip_leading_novel_title("第564章 知道错了吗", novel_title) == "第564章 知道错了吗"
+    extra = "捡个女儿，总裁老婆还夜夜勾引我 番外"
+    assert chapters.strip_leading_novel_title(extra, novel_title) == extra
+
+
+def test_split_leading_heading_strips_known_novel_prefix_only() -> None:
+    novel_title = "捡个女儿，总裁老婆还夜夜勾引我"
+    resolved, body = chapters.split_leading_chapter_heading(
+        "捡个女儿，总裁老婆还夜夜勾引我 第564章 知道错了吗，错哪儿了\n\n正文第一段。",
+        564,
+        novel_title=novel_title,
+    )
+    assert resolved is not None
+    assert resolved.parsed.number == 564
+    assert resolved.base == "知道错了吗,错哪儿了"
+    assert body == "正文第一段。"
+
+    # Without matching novel title, prose containing a chapter marker must not be stripped.
+    prose = "He opened Chapter 1 of the book and began reading.\n\nThe room was quiet."
+    unresolved, unchanged = chapters.split_leading_chapter_heading(prose, 1)
+    assert unresolved is None
+    assert unchanged == prose
+
+    chinese_prose = "他翻开了 第500章 开始阅读。\n\n正文第一段。"
+    unresolved_zh, unchanged_zh = chapters.split_leading_chapter_heading(chinese_prose, 500, novel_title=novel_title)
+    assert unresolved_zh is None
+    assert unchanged_zh == chinese_prose
+
+
+def test_split_leading_heading_resolves_series_when_catalog_also_has_novel_prefix() -> None:
+    novel_title = "捡个女儿，总裁老婆还夜夜勾引我"
+    catalog = {
+        203: f"{novel_title} 第203章 暴雨夜的苏雨晴！",
+        204: f"{novel_title} 第204章 暴雨夜的苏雨晴！（二）",
+        205: f"{novel_title} 第205章 暴雨夜的苏雨晴！（三）",
+    }
+
+    resolved, body = chapters.split_leading_chapter_heading(
+        f"{catalog[204]}\n\n正文第一段。",
+        204,
+        catalog,
+        novel_title=novel_title,
+    )
+    assert resolved is not None
+    assert resolved.base == "暴雨夜的苏雨晴!"
+    assert resolved.part == 2
+    assert resolved.is_series is True
+    assert body == "正文第一段。"
