@@ -132,3 +132,12 @@ def test_format_usd_tiers() -> None:
     assert format_usd(0.0018) == "$0.0018"
     assert format_usd(0.145) == "$0.145"
     assert format_usd(12.3456) == "$12.35"
+
+
+def test_cache_writes_have_a_separate_input_rate() -> None:
+    usage = extract_token_usage(
+        {"usage": {"prompt_tokens": 1000, "prompt_tokens_details": {"cached_tokens": 200, "cache_write_tokens": 300}}}
+    )
+    assert usage is not None
+    assert calculate_cost_usd(usage, ModelPricing(2, 10, 1, 4)) == 0.0024
+    assert calculate_cost_usd(usage, ModelPricing(2, 10, 1)) == 0.0018

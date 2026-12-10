@@ -9,6 +9,7 @@ from contextvars import ContextVar
 from typing import Any
 
 from src.domain.pricing import (
+    TokenUsage,
     UsageSummary,
     calculate_cost_usd,
     extract_reported_cost_usd,
@@ -100,10 +101,11 @@ def record_response_usage(
         return None
 
     token_usage = extract_token_usage(response_body)
-    if token_usage is None:
-        return None
-
     cost_usd = extract_reported_cost_usd(response_body)
+    if token_usage is None:
+        if cost_usd is None:
+            return None
+        token_usage = TokenUsage()
     if cost_usd is None:
         pricing = resolve_model_pricing(provider=provider, model=model, base_url=base_url)
         if pricing is not None:

@@ -15,6 +15,7 @@ class TokenUsage:
     cached_tokens: int = 0
     reasoning_tokens: int = 0
     total_tokens: int = 0
+    cache_write_tokens: int = 0
 
 
 @dataclass(frozen=True)
@@ -128,6 +129,7 @@ def extract_token_usage(response_body: dict[str, Any] | Any) -> TokenUsage | Non
             prompt_tokens=prompt,
             completion_tokens=completion,
             cached_tokens=min(cached, prompt) if prompt > 0 else cached,
+            cache_write_tokens=_non_neg_int(prompt_details.get("cache_write_tokens")) if isinstance(prompt_details, dict) else 0,
             reasoning_tokens=reasoning,
             total_tokens=total,
         )
@@ -188,10 +190,17 @@ def calculate_cost_usd(usage: TokenUsage, pricing: ModelPricing) -> float:
     """Compute USD cost from token counts and per-1M-token rates."""
     prompt = max(0, usage.prompt_tokens)
     cached = max(0, min(usage.cached_tokens, prompt))
-    uncached = max(0, prompt - cached)
+    written = min(max(0, usage.cache_write_tokens), prompt - cached)
+    uncached = prompt - cached - written
+    write_rate = pricing.cache_write_per_million if pricing.cache_write_per_million is not None else pricing.input_per_million
     completion = max(0, usage.completion_tokens)
     cache_rate = pricing.cache_read_per_million if pricing.cache_read_per_million is not None else pricing.input_per_million
-    return (uncached * pricing.input_per_million + cached * cache_rate + completion * pricing.output_per_million) / 1_000_000.0
+    return (
+        uncached * pricing.input_per_million
+        + written * write_rate
+        + cached * cache_rate
+        + completion * pricing.output_per_million
+    ) / 1_000_000.0
 
 
 def summary_from_call(usage: TokenUsage, cost_usd: float | None) -> UsageSummary:

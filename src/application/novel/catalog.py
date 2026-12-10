@@ -134,7 +134,6 @@ def summarize(
     reports_dir = report_root or REPORT_DIR
 
     targets: list[Progress] = []
-    report_store = ReportStore()
     target_usages: list[UsageSummary] = []
     for target in SUPPORTED_TARGET_LANGUAGES:
         saved = _merge_progress(_progress_paths(novel_root, name, target, progress_dir))
@@ -143,11 +142,10 @@ def summarize(
         failed = set(saved.get("failed", []))
         output_dir = paths.novel_output_dir_from_root(novel_root, target)
         target_report_dir = _report_directory(name, target, reports_dir)
-        warnings = catalog_repository.load_warning_chapters(
+        warnings, target_usage = catalog_repository.catalog_report_summary(
             target_report_dir,
             output_dir,
         )
-        target_usage = report_store.summarize_directory(target_report_dir)
         if target_usage is not None:
             target_usages.append(target_usage)
         targets.append(

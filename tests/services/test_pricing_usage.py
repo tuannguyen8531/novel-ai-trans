@@ -233,3 +233,11 @@ def test_usage_scope_propagates_and_prefers_reported_cost(monkeypatch: pytest.Mo
     assert outer_snap.completion_tokens == 1_000_700
     assert outer_snap.cost_usd is not None
     assert abs(outer_snap.cost_usd - (0.54 + 0.0123)) < 1e-9
+
+
+@pytest.mark.parametrize("cost", [0, 0.02])
+def test_reported_cost_without_token_counts(cost: float) -> None:
+    with usage.usage_scope() as accumulator:
+        usage.record_response_usage(provider="openrouter", model="test", response_body={"usage": {"cost": cost}})
+    summary = accumulator.snapshot()
+    assert (summary.calls, summary.total_tokens, summary.cost_usd, summary.unpriced_calls) == (1, 0, cost, 0)
