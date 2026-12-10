@@ -75,6 +75,8 @@ class OpenAIProvider(BaseProvider):
             response_body=data,
             status_code=response.status_code,
             duration_ms=duration,
+            model=model,
+            base_url=base_url,
         )
 
         choices = data.get("choices", [])

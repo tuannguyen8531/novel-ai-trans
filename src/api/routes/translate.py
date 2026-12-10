@@ -12,14 +12,42 @@ from fastapi import APIRouter
 from src.api.background.models import JobOutcome, JobStatus
 from src.api.dependencies import AuthenticatedPrincipal, JobManagerDependency, get_state
 from src.api.events import JobEvent, build_progress_emitter
-from src.api.schemas import JobStartResponse, TranslationRequestPayload
+from src.api.schemas import JobStartResponse, TranslationEstimate, TranslationRequestPayload
 from src.api.translation.worker import TranslationWorker, TranslationWorkerPayload, WorkerLog
 from src.application import config as app_config
 from src.application.notifications import send_run_notification
 from src.application.novel import catalog, identity
+from src.application.pricing import combine_usage, format_usage_line
+from src.application.translation.estimate import estimate_batch
 from src.application.translation.models import TranslationRequest
 
 router = APIRouter(tags=["translate"])
+
+
+def _request(payload: TranslationRequestPayload, target: str) -> TranslationRequest:
+    return TranslationRequest(
+        novel=payload.novel,
+        source_language=payload.source_language or "",
+        target_language=payload.target_language or target,
+        provider=payload.provider,
+        review=payload.review or False,
+        summary=payload.summary or False,
+        start_chapter=payload.start_chapter or 0,
+        end_chapter=payload.end_chapter or 0,
+        force=payload.force or False,
+        resume=payload.resume or False,
+        failed_only=payload.failed_only or False,
+        limit=payload.limit or 0,
+        dry_run=False,
+    )
+
+
+@router.post("/translate/estimate")
+def estimate_translate(payload: TranslationRequestPayload, _: AuthenticatedPrincipal) -> TranslationEstimate:
+    config = app_config.get_config()
+    request = _request(payload, config.target_language)
+    chapters, inputs, outputs, samples = estimate_batch(config, request, get_state().jobs_dir.parent)
+    return TranslationEstimate(chapters=chapters, input_tokens=inputs, output_tokens=outputs, samples=samples)
 
 
 @router.post("/translate", response_model=JobStartResponse, status_code=202)
@@ -34,21 +62,7 @@ async def post_translate(
     )
     loop = asyncio.get_running_loop()
     runtime_root = get_state().jobs_dir.parent
-    request = TranslationRequest(
-        novel=payload.novel,
-        source_language=payload.source_language or "",
-        target_language=payload.target_language or snapshot.target_language,
-        provider=payload.provider,
-        review=payload.review or False,
-        summary=payload.summary or False,
-        start_chapter=payload.start_chapter or 0,
-        end_chapter=payload.end_chapter or 0,
-        force=payload.force or False,
-        resume=payload.resume or False,
-        failed_only=payload.failed_only or False,
-        limit=payload.limit or 0,
-        dry_run=False,
-    )
+    request = _request(payload, snapshot.target_language)
 
     def _run(job, emit, cancel_event):
         started_at = time.time()
@@ -97,6 +111,7 @@ async def post_translate(
 
         result = completed.result
         metadata_result = completed.metadata
+        total_usage = combine_usage(metadata_result.usage if metadata_result is not None else None, result.usage)
         if result.cancelled:
             status = "Success"
             detail = "Translation interrupted."
@@ -110,6 +125,9 @@ async def post_translate(
             status = "Success"
             detail = "Translation finished."
         stats = f"Translated {result.success}/{result.total} · Failed {result.failed}/{result.total}"
+        usage_line = format_usage_line(total_usage)
+        if usage_line:
+            stats = f"{stats} · {usage_line}"
         send_run_notification(
             status=status,
             task="Translate",
@@ -124,17 +142,20 @@ async def post_translate(
             terminal_status = JobStatus.DEGRADED
         else:
             terminal_status = JobStatus.COMPLETED
+        outcome_result: dict[str, object] = {
+            "novel": result.novel,
+            "total": result.total,
+            "success": result.success,
+            "failed": result.failed,
+            "chapters_attempted": result.chapters_attempted,
+            "failures": result.failures,
+            "cancelled": result.cancelled,
+            "metadata": asdict(metadata_result) if metadata_result is not None else None,
+        }
+        if total_usage is not None:
+            outcome_result["usage"] = total_usage.to_dict()
         return JobOutcome(
-            result={
-                "novel": result.novel,
-                "total": result.total,
-                "success": result.success,
-                "failed": result.failed,
-                "chapters_attempted": result.chapters_attempted,
-                "failures": result.failures,
-                "cancelled": result.cancelled,
-                "metadata": asdict(metadata_result) if metadata_result is not None else None,
-            },
+            result=outcome_result,
             terminal_status=terminal_status,
         )
 

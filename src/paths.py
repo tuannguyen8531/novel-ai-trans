@@ -173,6 +173,19 @@ def translation_report_path(
     return resolve_within(root, target, novel_name, f"chapter_{chapter_number:03d}.json")
 
 
+def metadata_report_path(
+    novel_name: str,
+    target_language: str,
+    *,
+    report_root: Path | None = None,
+) -> Path:
+    """Return the usage-report path for novel metadata localization."""
+    target = normalize_target_language(target_language)
+    root = report_root or REPORT_DIR
+    validate_novel_name(novel_name)
+    return resolve_within(root, target, novel_name, "metadata.json")
+
+
 def translation_transaction_dir(
     novel_name: str,
     target_language: str,
@@ -227,6 +240,7 @@ __all__ = [
     "novel_config_path",
     "translation_progress_path_for_target",
     "translation_progress_path",
+    "metadata_report_path",
     "translation_report_path",
     "translation_transaction_dir",
 ]

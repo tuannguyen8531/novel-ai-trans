@@ -12,6 +12,7 @@ from src.application.novel.identity import is_valid_slug, require_path, resolve_
 from src.application.novel.metadata import load as load_metadata
 from src.application.novel.metadata import write as write_metadata
 from src.domain.language import SUPPORTED_TARGET_LANGUAGES, normalize_source_language, normalize_target_language
+from src.domain.pricing import UsageSummary, merge_usage_summaries
 from src.paths import PROGRESS_DIR, REPORT_DIR
 from src.services import catalog as catalog_repository
 from src.services import chapters as chapter_service
@@ -26,6 +27,7 @@ class Progress:
     failed: int
     warnings: int
     total: int
+    usage: UsageSummary | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -38,6 +40,7 @@ class Summary:
     targets: list[Progress]
     has_illustrations: bool
     illustration_url: str | None = None
+    usage: UsageSummary | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -131,16 +134,20 @@ def summarize(
     reports_dir = report_root or REPORT_DIR
 
     targets: list[Progress] = []
+    target_usages: list[UsageSummary] = []
     for target in SUPPORTED_TARGET_LANGUAGES:
         saved = _merge_progress(_progress_paths(novel_root, name, target, progress_dir))
         on_disk = chapter_service.numbers(paths.novel_output_dir_from_root(novel_root, target))
         completed = on_disk
         failed = set(saved.get("failed", []))
         output_dir = paths.novel_output_dir_from_root(novel_root, target)
-        warnings = catalog_repository.load_warning_chapters(
-            _report_directory(name, target, reports_dir),
+        target_report_dir = _report_directory(name, target, reports_dir)
+        warnings, target_usage = catalog_repository.catalog_report_summary(
+            target_report_dir,
             output_dir,
         )
+        if target_usage is not None:
+            target_usages.append(target_usage)
         targets.append(
             Progress(
                 target=target,
@@ -148,6 +155,7 @@ def summarize(
                 failed=len(failed),
                 warnings=len(warnings),
                 total=total,
+                usage=target_usage,
             )
         )
 
@@ -155,6 +163,7 @@ def summarize(
     display_title = metadata.get("title")
     if target_language:
         display_title = localized_value(metadata, normalize_target_language(target_language), "title") or None
+    total_usage = merge_usage_summaries(*target_usages) if target_usages else None
     return Summary(
         name=name,
         title=display_title,
@@ -164,6 +173,7 @@ def summarize(
         targets=targets,
         has_illustrations=catalog_repository.has_files(illustrations_dir),
         illustration_url=metadata.get("illustration_url"),
+        usage=total_usage if total_usage is not None and not total_usage.is_empty else None,
     )
 
 

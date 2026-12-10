@@ -7,6 +7,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from src.api.background.models import Job
+from src.application.pricing import format_usage_line
 
 _APPLICATION_TERMINAL_KINDS = frozenset({"completed", "degraded", "cancelled"})
 
@@ -84,7 +85,9 @@ def _format_console_progress(application_event: Any) -> str | None:
         elapsed = float(extra.get("elapsed", 0.0) or 0.0)
         new_terms = int(extra.get("new_terms", 0) or 0)
         terms_message = f" [+ {new_terms} terms]" if new_terms > 0 else ""
-        return f"OK Ch.{chapter} -> {int(output_size):,} {size_unit} - {elapsed:.1f}s{terms_message}"
+        usage_line = format_usage_line(extra.get("usage"))
+        usage_suffix = f" · {usage_line}" if usage_line else ""
+        return f"OK Ch.{chapter} -> {int(output_size):,} {size_unit} - {elapsed:.1f}s{terms_message}{usage_suffix}"
     if kind == "chapter_failed":
         error = extra.get("error")
         label = f"Ch.{chapter}" if chapter is not None else "Chapter"
@@ -103,11 +106,17 @@ def _format_console_progress(application_event: Any) -> str | None:
     if kind == "chapter_loaded" and chapter is not None:
         return str(message) if message else f"Reading chapter {chapter}"
     if kind == "completed":
-        return str(message) if message else f"Completed {current}/{total}" if total else "Completed"
+        base = str(message) if message else f"Completed {current}/{total}" if total else "Completed"
+        usage_line = format_usage_line(extra.get("run_usage"))
+        return f"{base} · {usage_line}" if usage_line else base
     if kind == "degraded":
-        return f"Degraded {current}/{total}" if total else "Degraded"
+        base = f"Degraded {current}/{total}" if total else "Degraded"
+        usage_line = format_usage_line(extra.get("run_usage"))
+        return f"{base} · {usage_line}" if usage_line else base
     if kind == "cancelled":
-        return str(message) if message else f"Cancelled {current}/{total}" if total else "Cancelled"
+        base = str(message) if message else f"Cancelled {current}/{total}" if total else "Cancelled"
+        usage_line = format_usage_line(extra.get("run_usage"))
+        return f"{base} · {usage_line}" if usage_line else base
     return str(message) if message else None
 
 

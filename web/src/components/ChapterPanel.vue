@@ -14,19 +14,23 @@ import {
 } from '@lucide/vue'
 import { useJobsStore } from '@/composables/jobs'
 import { useChapters } from '@/composables/chapters'
+import { useExchangeRate } from '@/composables/exchange'
 import ChapterDialog from '@/components/ChapterDialog.vue'
 import DetailPanelHeader from '@/components/DetailPanelHeader.vue'
-import type { NovelTranslationProgress } from '@/api/types'
+import type { NovelTranslationProgress, UsageSummary } from '@/api/types'
+import { formatUsageChip, formatUsageTooltip } from '@/usage'
 import { t } from '@/i18n'
 
 const props = withDefaults(
   defineProps<{
     novel: string
     active: boolean
+    targetLanguage?: string
     translationProgress?: NovelTranslationProgress | null
     initialFilter?: 'all' | 'issues' | 'completed' | 'untranslated'
   }>(),
   {
+    targetLanguage: 'vi',
     translationProgress: null,
     initialFilter: 'all'
   }
@@ -41,8 +45,10 @@ const emit = defineEmits<{
 }>()
 
 const jobs = useJobsStore()
+const { usdVndRate, ensureExchangeRate } = useExchangeRate()
 
 const {
+  chapterUsages,
   addSaving,
   addError,
   page,
@@ -106,12 +112,24 @@ watch([filteredNumbers, displayTotalPages], () => {
   if (page.value > displayTotalPages.value) page.value = displayTotalPages.value
 })
 
+function chapterUsageFor(number: number): UsageSummary | null {
+  return chapterUsages.value.get(`${props.targetLanguage}:${number}`) ?? null
+}
+
+function chapterCostText(number: number): string {
+  return formatUsageChip(chapterUsageFor(number))
+}
+
 function getChapterStatusTitle(number: number): string {
-  if (failedSet.value.has(number)) return t('chapter_translation_failed', { number })
-  if (importantWarningSet.value.has(number)) return `${t('chapter_critical_warning', { number })} — ${t('source_text_or_missing_title')}`
-  if (warningSet.value.has(number)) return t('chapter_quality_warning', { number })
-  if (completedSet.value.has(number)) return t('chapter_translated', { number })
-  return t('chapter_untranslated_source_only', { number })
+  let base: string
+  if (failedSet.value.has(number)) base = t('chapter_translation_failed', { number })
+  else if (importantWarningSet.value.has(number)) base = `${t('chapter_critical_warning', { number })} — ${t('source_text_or_missing_title')}`
+  else if (warningSet.value.has(number)) base = t('chapter_quality_warning', { number })
+  else if (completedSet.value.has(number)) base = t('chapter_translated', { number })
+  else base = t('chapter_untranslated_source_only', { number })
+  const usage = chapterUsageFor(number)
+  if (!usage) return base
+  return `${base}\n${formatUsageTooltip(usage, usdVndRate.value)}`
 }
 
 const showAddDialog = ref(false)
@@ -121,7 +139,17 @@ const insertJobStatus = computed(() => (
   insertJobId.value ? jobs.findJob(insertJobId.value)?.status ?? null : null
 ))
 
-onMounted(load)
+onMounted(() => {
+  void load()
+  void ensureExchangeRate()
+})
+
+watch(
+  () => [props.translationProgress?.completed.length, props.translationProgress?.failed.length],
+  () => {
+    void load()
+  }
+)
 
 watch(insertJobStatus, async (status, previous) => {
   if (status !== 'completed' || previous === 'completed') return
@@ -268,20 +296,23 @@ async function addChapter(chapter: number, content: string) {
             <span class="chapter-num">{{ formatNumber(number) }}</span>
           </div>
 
-          <div v-if="failedSet.has(number)" class="chapter-status-badge badge-failed" :title="$t('translation_failed')">
-            <AlertCircle :size="12" />
-          </div>
-          <div v-else-if="importantWarningSet.has(number)" class="chapter-status-badge badge-critical" :title="$t('source_text_or_missing_title')">
-            <AlertTriangle :size="12" />
-          </div>
-          <div v-else-if="warningSet.has(number)" class="chapter-status-badge badge-warning" :title="$t('quality_warning')">
-            <AlertTriangle :size="12" />
-          </div>
-          <div v-else-if="completedSet.has(number)" class="chapter-status-badge badge-completed" :title="$t('translated')">
-            <Check :size="12" />
-          </div>
-          <div v-else class="chapter-status-badge badge-untranslated" :title="$t('untranslated')">
-            <CircleDashed :size="12" />
+          <div class="chapter-trailing">
+            <span v-if="chapterCostText(number)" class="chapter-cost-tag">{{ chapterCostText(number) }}</span>
+            <div v-if="failedSet.has(number)" class="chapter-status-badge badge-failed" :title="$t('translation_failed')">
+              <AlertCircle :size="12" />
+            </div>
+            <div v-else-if="importantWarningSet.has(number)" class="chapter-status-badge badge-critical" :title="$t('source_text_or_missing_title')">
+              <AlertTriangle :size="12" />
+            </div>
+            <div v-else-if="warningSet.has(number)" class="chapter-status-badge badge-warning" :title="$t('quality_warning')">
+              <AlertTriangle :size="12" />
+            </div>
+            <div v-else-if="completedSet.has(number)" class="chapter-status-badge badge-completed" :title="$t('translated')">
+              <Check :size="12" />
+            </div>
+            <div v-else class="chapter-status-badge badge-untranslated" :title="$t('untranslated')">
+              <CircleDashed :size="12" />
+            </div>
           </div>
         </button>
       </div>
@@ -501,6 +532,20 @@ async function addChapter(chapter: number, content: string) {
   color: var(--fg-primary);
   font-family: var(--font-mono, monospace);
   font-variant-numeric: tabular-nums;
+}
+
+.chapter-trailing {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-shrink: 0;
+}
+
+.chapter-cost-tag {
+  font-size: 0.7rem;
+  font-family: var(--font-mono, monospace);
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-muted);
 }
 
 .chapter-status-badge {

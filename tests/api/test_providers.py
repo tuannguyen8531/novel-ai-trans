@@ -152,3 +152,28 @@ def test_openai_check_shows_upstream_error_details(payload, expected):
         check_provider_runtime("openai")
     assert "HTTP 400" in caught.value.message
     assert expected in caught.value.message
+
+
+def test_provider_model_pricing_endpoint_returns_rates_and_unpriced():
+    import asyncio
+
+    from src.api.auth import Principal
+    from src.api.routes.system import get_provider_model_pricing
+    from src.domain.pricing import ModelPricing
+
+    principal = Principal(authenticated=True, source="local")
+    sample = ModelPricing(input_per_million=0.14, output_per_million=0.40, cache_read_per_million=0.05)
+    with patch("src.api.routes.system.get_model_pricing", return_value=sample) as mock_resolve:
+        priced = asyncio.run(get_provider_model_pricing("ollama", "gemma4:31b-cloud", principal))
+    assert priced.priced is True
+    assert priced.input_per_million == 0.14
+    assert priced.output_per_million == 0.40
+    assert priced.cache_read_per_million == 0.05
+    mock_resolve.assert_called_once()
+
+    with patch("src.api.routes.system.get_model_pricing", return_value=None):
+        unpriced = asyncio.run(
+            get_provider_model_pricing("openai", "unknown/model", principal, base_url="http://localhost:8000/v1")
+        )
+    assert unpriced.priced is False
+    assert unpriced.input_per_million is None

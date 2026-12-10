@@ -12,6 +12,8 @@ from src import paths
 from src.api.dependencies import AuthenticatedPrincipal, get_state
 from src.api.errors import ExternalServiceError
 from src.api.schemas import (
+    ExchangeRateResponse,
+    ModelPricingResponse,
     OllamaAccountResponse,
     ProviderCheckRequest,
     ProviderCheckResponse,
@@ -34,6 +36,7 @@ from src.api.services.providers import (
 )
 from src.api.services.settings import apply_settings_patch, build_settings_response, persist_config_to_settings
 from src.application import config as app_config
+from src.application.pricing import get_exchange_rate, get_model_pricing
 
 router = APIRouter(tags=["settings"])
 _logger = logging.getLogger(__name__)
@@ -169,6 +172,15 @@ def get_providers(_: AuthenticatedPrincipal) -> ProvidersResponse:
     return list_providers()
 
 
+@router.get("/exchange-rate", response_model=ExchangeRateResponse)
+async def get_usd_vnd_exchange_rate(_: AuthenticatedPrincipal) -> ExchangeRateResponse:
+    get_state()
+    rate = await asyncio.to_thread(get_exchange_rate)
+    if rate is None:
+        return ExchangeRateResponse()
+    return ExchangeRateResponse(usd_vnd=rate.usd_vnd, source=rate.source, updated_at=rate.updated_at)
+
+
 @router.get("/providers/ollama/account", response_model=OllamaAccountResponse)
 def get_ollama_account_status(_: AuthenticatedPrincipal) -> OllamaAccountResponse:
     return get_ollama_account()
@@ -180,6 +192,40 @@ def get_provider_models(
     _: AuthenticatedPrincipal,
 ) -> ProviderModelsResponse:
     return list_provider_models(provider)
+
+
+@router.get("/providers/pricing", response_model=ModelPricingResponse)
+async def get_provider_model_pricing(
+    provider: str,
+    model: str,
+    _: AuthenticatedPrincipal,
+    base_url: str = "",
+) -> ModelPricingResponse:
+    config = app_config.get_config()
+    normalized_provider = provider.strip().lower()
+    effective_base_url = base_url.strip()
+    if not effective_base_url:
+        if normalized_provider == "ollama":
+            effective_base_url = config.ollama_base_url
+        elif normalized_provider == "openai":
+            effective_base_url = config.openai_base_url
+    pricing = await asyncio.to_thread(
+        get_model_pricing,
+        provider=normalized_provider,
+        model=model,
+        base_url=effective_base_url,
+    )
+    if pricing is None:
+        return ModelPricingResponse(provider=normalized_provider, model=model, priced=False)
+    return ModelPricingResponse(
+        provider=normalized_provider,
+        model=model,
+        priced=True,
+        input_per_million=pricing.input_per_million,
+        output_per_million=pricing.output_per_million,
+        cache_read_per_million=pricing.cache_read_per_million,
+        cache_write_per_million=pricing.cache_write_per_million,
+    )
 
 
 @router.post("/providers/check", response_model=ProviderCheckResponse)

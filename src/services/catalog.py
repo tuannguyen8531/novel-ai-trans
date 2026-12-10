@@ -9,8 +9,10 @@ from collections.abc import Collection
 from pathlib import Path
 
 from src import paths
+from src.domain.pricing import UsageSummary, merge_usage_summaries
 from src.domain.quality import source_language_fragments
 from src.services.translation.reports import (
+    ReportStore,
     content_hash,
     issue_is_ignored,
     post_check_review_key,
@@ -61,20 +63,31 @@ def load_warning_chapters(
     warning_codes: Collection[str] | None = None,
 ) -> list[int]:
     """Return chapters with unresolved warnings, optionally filtered by codes."""
-    if not directory.exists():
-        return []
+    warnings, _ = _scan_reports(directory, output_directory, warning_codes=warning_codes, include_usage=False)
+    return warnings
 
+
+def catalog_report_summary(directory: Path, output_directory: Path) -> tuple[list[int], UsageSummary | None]:
+    return _scan_reports(directory, output_directory, warning_codes=None, include_usage=True)
+
+
+def _scan_reports(
+    directory: Path, output_directory: Path | None, *, warning_codes: Collection[str] | None, include_usage: bool
+) -> tuple[list[int], UsageSummary | None]:
+    if not directory.is_dir():
+        return [], None
+    store = ReportStore()
+    usages: list[UsageSummary] = []
     chapters: set[int] = set()
     for path in directory.iterdir():
         match = _REPORT_FILE_RE.fullmatch(path.name)
         if match is None or not path.is_file():
             continue
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError, OSError:
-            continue
-        if not isinstance(data, dict):
-            continue
+        data = store.load(path)
+        if include_usage:
+            usage = UsageSummary.from_dict(data.get("usage"))
+            if usage is not None:
+                usages.append(usage)
         manual_issues = data.get("manual_post_check_issues")
         issue_codes = {code for code in manual_issues if isinstance(code, str)} if isinstance(manual_issues, list) else set()
         if warning_codes is not None:
@@ -124,7 +137,12 @@ def load_warning_chapters(
             if not unresolved:
                 continue
         chapters.add(chapter)
-    return sorted(chapters)
+    if include_usage:
+        metadata = UsageSummary.from_dict(store.load(directory / "metadata.json").get("usage"))
+        if metadata is not None:
+            usages.append(metadata)
+    total = merge_usage_summaries(*usages)
+    return sorted(chapters), None if total.is_empty else total
 
 
 def load_important_warning_chapters(directory: Path, output_directory: Path | None = None) -> list[int]:

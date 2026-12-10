@@ -125,7 +125,8 @@ def novel_chapters(
     _: AuthenticatedPrincipal,
 ) -> list[NovelChapterStatus]:
     root = identity.resolve_root(app_config.get_config().translated_dir)
-    return [NovelChapterStatus(**asdict(chapter)) for chapter in chapters.list_chapters(root, name)]
+    report_root = get_state().jobs_dir.parent / "reports"
+    return [NovelChapterStatus(**asdict(chapter)) for chapter in chapters.list_chapters(root, name, report_root=report_root)]
 
 
 @router.put("/novels/{name}/warnings/ignore")
@@ -442,6 +443,7 @@ async def localize_novel_metadata(
         llm_provider=payload.provider or None,
         target_language=payload.target_language,
     )
+    report_root = get_state().jobs_dir.parent / "reports"
     loop = asyncio.get_running_loop()
 
     def _run(job, emit, cancel_event):
@@ -452,6 +454,7 @@ async def localize_novel_metadata(
             fields=tuple(payload.fields),
             force=payload.force,
             cancel_event=cancel_event,
+            report_root=report_root,
         )
         return asdict(result)
 

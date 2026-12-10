@@ -37,6 +37,7 @@ class ChapterPublication:
     content: str
     report: dict[str, Any]
     checkpoint: dict[str, list[int]]
+    usage: dict[str, Any] | None = None
 
 
 class ChapterPublisher:
@@ -87,6 +88,11 @@ class ChapterPublisher:
             "previous_report_hash": _file_hash(publication.report_path),
             "new_report_hash": _content_hash(report_text),
         }
+        if publication.usage:
+            rollback_report = self.reports.prepare_usage(publication.report_path, publication.usage)
+            if rollback_report is not None:
+                journal["usage"] = publication.usage
+                journal["rollback_report_hash"] = _content_hash(self.reports.serialize(rollback_report))
 
         try:
             _write_stage(output_stage, publication.content)
@@ -104,6 +110,8 @@ class ChapterPublisher:
             if not journal_written:
                 _discard_paths(staged_paths)
                 journal_path.unlink(missing_ok=True)
+                if publication.usage:
+                    self.reports.record_usage(publication.report_path, publication.usage)
             raise PublicationError(f"Could not publish chapter {publication.chapter}; recovery state was preserved.") from error
 
     def recover(
@@ -168,7 +176,14 @@ class ChapterPublisher:
         elif current_output_hash == previous_output_hash:
             current_report_hash = _file_hash(report_path)
             previous_report_hash = _optional_hash(journal, "previous_report_hash")
-            if current_report_hash != previous_report_hash:
+            rollback_report_hash = _optional_hash(journal, "rollback_report_hash")
+            if rollback_report_hash is not None and current_report_hash == rollback_report_hash:
+                pass
+            elif current_report_hash == previous_report_hash:
+                rollback_usage = journal.get("usage")
+                if isinstance(rollback_usage, dict):
+                    self.reports.record_usage(report_path, rollback_usage)
+            else:
                 raise PublicationConflictError(f"Report changed before transaction {transaction_id} committed; recovery stopped.")
         else:
             raise PublicationConflictError(f"Output changed outside transaction {transaction_id}; recovery stopped.")

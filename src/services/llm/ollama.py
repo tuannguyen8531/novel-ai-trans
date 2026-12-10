@@ -47,6 +47,8 @@ class OllamaProvider(BaseProvider):
             response_body=data,
             status_code=response.status_code,
             duration_ms=duration,
+            model=config.ollama_model,
+            base_url=config.ollama_base_url,
         )
 
         return self._extract_text_content(data.get("message", {}).get("content"))

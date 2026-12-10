@@ -7,12 +7,14 @@ import type {
   ConfigSummary,
   DraftDetail,
   DraftSummary,
+  ExchangeRateResponse,
   GenreCatalog,
   GlossaryApplyResponse,
   GlossaryResponse,
   HealthResponse,
   JobListResponse,
   JobModel,
+  ModelPricingResponse,
   NovelChapterStatus,
   NovelDetail,
   NovelMetadataResponse,
@@ -101,6 +103,12 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export const api = {
   health: () => request<HealthResponse>('/api/health'),
+  getExchangeRate: () => request<ExchangeRateResponse>('/api/exchange-rate'),
+  getModelPricing: (provider: string, model: string, baseUrl = '') => {
+    const params = new URLSearchParams({ provider, model })
+    if (baseUrl.trim()) params.set('base_url', baseUrl.trim())
+    return request<ModelPricingResponse>(`/api/providers/pricing?${params.toString()}`)
+  },
   getSettings: () => request<Settings>('/api/settings'),
   patchSettings: (patch: SettingsPatch) =>
     request<Settings>('/api/settings', {
@@ -346,6 +354,13 @@ export const api = {
   deleteDraft: (draft_id: string) =>
     request<void>(`/api/config-drafts/${encodeURIComponent(draft_id)}`, { method: 'DELETE' }),
 
+  estimateTranslation: (payload: Record<string, unknown>, signal: AbortSignal) =>
+    request<{ chapters: number; input_tokens: number; output_tokens: number; samples: number }>('/api/translate/estimate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal
+    }),
   startTranslate: (payload: Record<string, unknown>) =>
     request<{ job_id: string }>('/api/translate', {
       method: 'POST',

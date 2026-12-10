@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { Sparkles, Package, FileEdit } from '@lucide/vue'
 import type { NovelDetail } from '@/api/types'
+import { useExchangeRate } from '@/composables/exchange'
 import type { MetadataDisplay, TargetLanguage } from '@/composables/metadata'
 import { formatLanguage } from '@/language'
+import { formatUsageCostWithVnd, formatUsageTooltip } from '@/usage'
 import placeholderCover from '@/assets/placeholder-cover.png'
 import { t } from '@/i18n'
 
@@ -55,6 +57,26 @@ const progressPct = computed(() => {
   if (!total) return 0
   return Math.min(100, Math.round((props.translatedCount / total) * 100))
 })
+
+const { usdVndRate, ensureExchangeRate } = useExchangeRate()
+
+onMounted(() => {
+  if (props.novel.usage?.cost_usd !== null && props.novel.usage?.cost_usd !== undefined) {
+    void ensureExchangeRate()
+  }
+})
+
+watch(
+  () => props.novel.usage?.cost_usd,
+  (cost) => {
+    if (cost !== null && cost !== undefined) {
+      void ensureExchangeRate()
+    }
+  }
+)
+
+const usageText = computed(() => formatUsageCostWithVnd(props.novel.usage, usdVndRate.value))
+const usageTooltip = computed(() => formatUsageTooltip(props.novel.usage, usdVndRate.value))
 
 watch(() => props.metadata.illustrationSrc, () => {
   coverBroken.value = false
@@ -144,8 +166,8 @@ function metaDisplayValue(current: string, fallback: string | null | undefined):
       </div>
     </div>
 
-    <!-- Metadata Details Strip (if loaded) -->
-    <div v-if="metadata.exists || metadata.loadError" class="meta-details-strip">
+    <!-- Metadata Details Strip (if loaded or has usage) -->
+    <div v-if="metadata.exists || metadata.loadError || usageText" class="meta-details-strip">
       <div v-if="metadata.title || novel.title" class="meta-pill">
         <span class="meta-label">{{ $t("original_title") }}</span>
         <span class="meta-val">{{ metaDisplayValue(metadata.title, novel.title) }}</span>
@@ -162,11 +184,15 @@ function metaDisplayValue(current: string, fallback: string | null | undefined):
         <span class="meta-label">{{ $t("glossary") }}</span>
         <span class="meta-val">{{ $t("terms_characters_count", { terms: novel.glossary_terms, characters: novel.glossary_entities }) }}</span>
       </div>
+      <div v-if="usageText" class="meta-pill" :title="usageTooltip">
+        <span class="meta-label">{{ $t("translation_cost") }}</span>
+        <span class="meta-val meta-cost-val">{{ usageText }}</span>
+      </div>
 
       <p v-if="metadata.loadError" class="error meta-empty">
         {{ $t("failed_to_load_metadata", { error: metadata.loadError }) }}
       </p>
-      <p v-else-if="!metadata.hasAny" class="muted meta-empty">
+      <p v-else-if="metadata.exists && !metadata.hasAny" class="muted meta-empty">
         {{ $t("metadata_missing_action", { action: $t("edit_metadata") }) }}
       </p>
     </div>
@@ -395,6 +421,11 @@ function metaDisplayValue(current: string, fallback: string | null | undefined):
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.meta-cost-val {
+  font-family: var(--font-mono, monospace);
+  font-variant-numeric: tabular-nums;
 }
 
 .meta-empty {

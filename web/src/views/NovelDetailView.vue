@@ -329,6 +329,7 @@ function startInsertJob(id: string) {
         <ChapterPanel
           :novel="novelName"
           :active="tab === 'chapters'"
+          :target-language="targetLanguage"
           :translation-progress="translationProgress"
           :initial-filter="currentFilter"
           @update:filter="(f) => currentFilter = f"

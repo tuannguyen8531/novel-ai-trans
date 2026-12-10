@@ -127,6 +127,22 @@ class OllamaAccountResponse(BaseModel):
     detail: str | None = None
 
 
+class ExchangeRateResponse(BaseModel):
+    usd_vnd: float | None = None
+    source: str | None = None
+    updated_at: str | None = None
+
+
+class ModelPricingResponse(BaseModel):
+    provider: str
+    model: str
+    priced: bool
+    input_per_million: float | None = None
+    output_per_million: float | None = None
+    cache_read_per_million: float | None = None
+    cache_write_per_million: float | None = None
+
+
 class SettingsPersistResponse(BaseModel):
     path: str
     changed_keys: list[str]
@@ -147,6 +163,17 @@ class CreateNovelPayload(BaseModel):
     illustration_url: str | None = None
 
 
+class UsageSummaryResponse(BaseModel):
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    cached_tokens: int = 0
+    reasoning_tokens: int = 0
+    total_tokens: int = 0
+    calls: int = 0
+    cost_usd: float | None = None
+    unpriced_calls: int = 0
+
+
 class NovelChapterStatus(BaseModel):
     number: int
     has_source: bool
@@ -154,6 +181,7 @@ class NovelChapterStatus(BaseModel):
     target: str | None = None
     title: str | None = None
     source_title: str | None = None
+    usage: UsageSummaryResponse | None = None
 
 
 class NovelTargetProgress(BaseModel):
@@ -162,6 +190,7 @@ class NovelTargetProgress(BaseModel):
     failed: int
     warnings: int
     total: int
+    usage: UsageSummaryResponse | None = None
 
 
 class NovelSummary(BaseModel):
@@ -173,6 +202,7 @@ class NovelSummary(BaseModel):
     targets: list[NovelTargetProgress]
     has_illustrations: bool
     illustration_url: str | None = None
+    usage: UsageSummaryResponse | None = None
 
 
 class NovelDetail(NovelSummary):
@@ -311,6 +341,13 @@ class TranslationRequestPayload(BaseModel):
     resume: bool | None = None
     failed_only: bool | None = None
     limit: int | None = Field(None, ge=0)
+
+
+class TranslationEstimate(BaseModel):
+    chapters: int
+    input_tokens: int
+    output_tokens: int
+    samples: int
 
 
 class PackRequestPayload(BaseModel):
