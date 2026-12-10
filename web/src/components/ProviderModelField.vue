@@ -26,15 +26,26 @@ const { pricing } = useModelPricing(
 
 const knownModel = computed(() => models.value.includes(props.modelValue))
 
+const filteredModels = computed(() => {
+  const query = props.modelValue.trim().toLowerCase()
+  if (!query || knownModel.value) return models.value
+  const tokens = query.split(/\s+/).filter(Boolean)
+  return models.value.filter((m) => {
+    const lower = m.toLowerCase()
+    return tokens.every((token) => lower.includes(token))
+  })
+})
+
 const modelOptions = computed(() => {
+  const visible = filteredModels.value
   const placeholder = loading.value
     ? t('loading_models')
-    : models.value.length
+    : visible.length
       ? t('pick_from_list')
       : t('no_models_available')
   return [
     { value: '', label: placeholder },
-    ...models.value.map((m) => ({ value: m, label: m }))
+    ...visible.map((m) => ({ value: m, label: m }))
   ]
 })
 
@@ -77,7 +88,7 @@ const pricingHint = computed(() => {
       <CustomSelect
         :model-value="knownModel ? modelValue : ''"
         :options="modelOptions"
-        :disabled="loading || !models.length"
+        :disabled="loading || !filteredModels.length"
         class="model-select"
         @change="onSelect"
       />

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, nextTick, watch, onMounted, onUnmounted } from 'vue'
 import { ChevronDown, Check } from '@lucide/vue'
 
 export interface SelectOption {
@@ -25,6 +25,26 @@ const emit = defineEmits<{
 
 const isOpen = ref(false)
 const selectRef = ref<HTMLElement | null>(null)
+const dropdownRef = ref<HTMLElement | null>(null)
+
+function scrollSelectedIntoView(block: ScrollLogicalPosition = 'center') {
+  const el = dropdownRef.value?.querySelector<HTMLElement>('.custom-select-option.is-selected')
+  if (el && typeof el.scrollIntoView === 'function') {
+    el.scrollIntoView({ block })
+  }
+}
+
+watch(isOpen, async (open) => {
+  if (!open) return
+  await nextTick()
+  scrollSelectedIntoView('center')
+})
+
+watch(() => props.modelValue, async () => {
+  if (!isOpen.value) return
+  await nextTick()
+  scrollSelectedIntoView('nearest')
+})
 
 const normalizedOptions = computed<SelectOption[]>(() => {
   return props.options.map((opt) => {
@@ -126,7 +146,7 @@ onUnmounted(() => {
     </button>
 
     <Transition name="select-dropdown">
-      <div v-if="isOpen" class="custom-select-dropdown" role="listbox">
+      <div v-if="isOpen" ref="dropdownRef" class="custom-select-dropdown" role="listbox">
         <ul class="custom-select-options">
           <li
             v-for="option in normalizedOptions"
