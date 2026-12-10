@@ -9,6 +9,7 @@ from threading import Event
 from typing import Any, Protocol
 
 from src.application.errors import OperationCancelledError
+from src.domain.chunking import estimate_token_count
 from src.domain.quality import post_check_translation
 from src.models.state import TranslationState, initial_state
 from src.services.chapters import deduplicate_leading_headings
@@ -38,6 +39,7 @@ def translate_chapter(
     graph: TranslationGraph,
     storage: TranslationStorage,
     publish: PublishChapter,
+    sample: dict[str, int] | None = None,
     genres: list[str] | None = None,
     title_catalog: Mapping[int, str] | None = None,
     novel_title: str = "",
@@ -74,5 +76,7 @@ def translate_chapter(
 
     if cancel_event is not None and cancel_event.is_set():
         raise OperationCancelledError("Translation cancelled before publication.")
+    if sample is not None:
+        sample.update(source_tokens=estimate_token_count(source_text), chunks=len(result.get("chunks", [])))
     publish(normalized_text, issue_codes)
     return True, len(normalized_text), elapsed, new_terms_count

@@ -23,6 +23,7 @@ from src.application.genres import normalize_genres
 from src.application.locks import novel_lock
 from src.application.progress import ProgressEvent
 from src.application.translation.chapter import TranslationGraph, translate_chapter
+from src.application.translation.estimate import sample_settings
 from src.application.translation.models import TranslationRequest, TranslationResult
 from src.application.translation.selection import select_chapters
 from src.application.translation.validation import apply_request_overrides, validate_provider
@@ -262,12 +263,15 @@ class TranslationWorkflow:
                     try:
                         published_checkpoint: dict[str, list[int]] | None = None
 
+                        sample: dict[str, int] = {}
+
                         def publish(
                             content: str,
                             issue_codes: list[str],
                             *,
                             active_report_path: Path = report_path,
                             active_chapter: int = chapter_number,
+                            active_sample: dict[str, int] = sample,
                             active_checkpoint: dict[str, list[int]] = checkpoint,
                         ) -> None:
                             nonlocal published_checkpoint, usage_persisted
@@ -279,6 +283,27 @@ class TranslationWorkflow:
                                 content=content,
                                 usage=usage_payload,
                             )
+                            if (
+                                chapter_snapshot.prompt_tokens
+                                and chapter_snapshot.completion_tokens
+                                and active_sample.get("chunks")
+                            ):
+                                settings = sample_settings(self.config, request)
+                                existing_samples = report.get("estimate_samples")
+                                samples = [
+                                    item
+                                    for item in (existing_samples if isinstance(existing_samples, list) else [])
+                                    if isinstance(item, dict) and item.get("settings") != settings
+                                ]
+                                samples.append(
+                                    {
+                                        **active_sample,
+                                        "settings": settings,
+                                        "prompt_tokens": chapter_snapshot.prompt_tokens,
+                                        "completion_tokens": chapter_snapshot.completion_tokens,
+                                    }
+                                )
+                                report["estimate_samples"] = samples[-10:]
                             published_checkpoint = publisher.publish(
                                 ChapterPublication(
                                     chapter=active_chapter,
@@ -306,6 +331,7 @@ class TranslationWorkflow:
                             graph=graph,
                             storage=self.storage,
                             publish=publish,
+                            sample=sample,
                             clock=self.clock,
                             cancel_event=cancel_event,
                         )

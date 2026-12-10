@@ -258,3 +258,52 @@ def test_localize_metadata_persists_usage_under_custom_report_root(tmp_path: Pat
     assert summary.usage is not None
     assert summary.usage.cost_usd is not None
     assert abs(summary.usage.cost_usd - 0.10) < 1e-9
+
+
+def test_estimate_uses_selected_sources_and_matching_runs(tmp_path: Path) -> None:
+    from src.application.translation.estimate import estimate_batch, sample_settings
+    from src.application.translation.models import TranslationRequest
+    from src.config import Config
+    from src.domain.chunking import estimate_token_count
+
+    config = Config(translated_dir=str(tmp_path))
+    request = TranslationRequest(novel="demo", target_language="vi", start_chapter=2, limit=1)
+    source = paths.novel_input_dir(config, "demo")
+    output = paths.novel_output_dir(config, "demo", "vi")
+    source.mkdir(parents=True)
+    output.mkdir()
+    for number in (1, 2, 5):
+        (source / f"chapter_{number}.txt").write_text("短文", encoding="utf-8")
+    (output / "chapter_2.txt").write_text("Done", encoding="utf-8")
+    count, inputs, outputs, samples = estimate_batch(config, request, tmp_path)
+    assert (count, outputs, samples) == (1, estimate_token_count("短文"), 0)
+    assert inputs > outputs
+    report = paths.translation_report_path(config, "demo", 2, "vi", report_root=tmp_path / "reports")
+    sample = dict(
+        settings=sample_settings(config, request), source_tokens=outputs, chunks=1, prompt_tokens=200, completion_tokens=30
+    )
+    ReportStore().save(report, {"estimate_samples": [sample]})
+    assert estimate_batch(config, request, tmp_path) == (1, 200, 30, 1)
+    request.review = True
+    _, _, review_outputs, review_samples = estimate_batch(config, request, tmp_path)
+    assert review_samples == 0
+    review_delta_short = review_outputs - outputs
+    assert review_delta_short > 0
+
+    long_text = "短文" * 100
+    (source / "chapter_5.txt").write_text(long_text, encoding="utf-8")
+    long_review_outputs = estimate_batch(config, request, tmp_path)[2]
+    assert long_review_outputs - estimate_token_count(long_text) == review_delta_short
+
+    request.summary = True
+    assert estimate_batch(config, request, tmp_path)[2] > long_review_outputs
+    request.end_chapter = 4
+    assert estimate_batch(config, request, tmp_path) == (0, 0, 0, 0)
+
+    openai_req = TranslationRequest(novel="demo", target_language="vi", provider="openai")
+    a = sample_settings(Config(openai_base_url="https://gw1.example/v1/"), openai_req)
+    b = sample_settings(Config(openai_base_url="https://gw1.example/v1"), openai_req)
+    c = sample_settings(Config(openai_base_url="https://gw1.example/v1/chat/completions"), openai_req)
+    d = sample_settings(Config(openai_base_url="https://gw2.example/v1"), openai_req)
+    assert a == b == c
+    assert a != d

@@ -35,12 +35,7 @@ export function useTranslation() {
     return Math.max(0, item.total_input_chapters - (progress?.completed ?? 0))
   }
 
-  async function startTranslation() {
-    error.value = null
-    if (!novel.value) {
-      error.value = t('choose_a_novel')
-      return
-    }
+  const requestPayload = computed(() => {
     const payload: Record<string, unknown> = {
       novel: novel.value,
       target_language: target.value,
@@ -57,8 +52,44 @@ export function useTranslation() {
     }
     if (source.value) payload.source_language = source.value
     if (provider.value) payload.provider = provider.value
+    return payload
+  })
+
+  const workload = ref<Awaited<ReturnType<typeof api.estimateTranslation>> | null>(null)
+  const workloadLoading = ref(false)
+  watch([requestPayload, novelOptions], ([payload], _, onCleanup) => {
+    if (!payload.novel) {
+      workload.value = null
+      workloadLoading.value = false
+      return
+    }
+    workloadLoading.value = true
+    const controller = new AbortController()
+    const timer = setTimeout(async () => {
+      try {
+        const result = await api.estimateTranslation(payload, controller.signal)
+        if (!controller.signal.aborted) {
+          workload.value = result
+        }
+      } catch {
+        // The estimate is optional; the translation form remains usable.
+      } finally {
+        if (!controller.signal.aborted) {
+          workloadLoading.value = false
+        }
+      }
+    }, 250)
+    onCleanup(() => { clearTimeout(timer); controller.abort() })
+  }, { immediate: true })
+
+  async function startTranslation() {
+    error.value = null
+    if (!novel.value) {
+      error.value = t('choose_a_novel')
+      return
+    }
     try {
-      jobId.value = (await api.startTranslate(payload)).job_id
+      jobId.value = (await api.startTranslate(requestPayload.value)).job_id
     } catch (err) {
       error.value = (err as Error).message
     }
@@ -80,6 +111,6 @@ export function useTranslation() {
   return {
     novel, target, source, provider, start, end, limit, force, resume, failedOnly, review,
     summary, translateMetadata, jobId, error, novelOptions, remainingChapters,
-    startTranslation
+    startTranslation, workload, workloadLoading
   }
 }

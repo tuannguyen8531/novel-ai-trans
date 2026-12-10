@@ -354,6 +354,13 @@ export const api = {
   deleteDraft: (draft_id: string) =>
     request<void>(`/api/config-drafts/${encodeURIComponent(draft_id)}`, { method: 'DELETE' }),
 
+  estimateTranslation: (payload: Record<string, unknown>, signal: AbortSignal) =>
+    request<{ chapters: number; input_tokens: number; output_tokens: number; samples: number }>('/api/translate/estimate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal
+    }),
   startTranslate: (payload: Record<string, unknown>) =>
     request<{ job_id: string }>('/api/translate', {
       method: 'POST',

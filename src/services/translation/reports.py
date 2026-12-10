@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -103,6 +104,8 @@ class ReportStore:
             "failed_chunk_index": None,
             "total_chunks": None,
         }
+        if isinstance(report.get("estimate_samples"), list):
+            prepared["estimate_samples"] = report["estimate_samples"]
         merged_usage = _merge_usage_dicts(report.get("usage"), usage)
         if merged_usage is not None:
             prepared["usage"] = merged_usage
@@ -130,6 +133,8 @@ class ReportStore:
             "failed_chunk_index": failed_chunk_index,
             "total_chunks": total_chunks,
         }
+        if isinstance(report.get("estimate_samples"), list):
+            saved["estimate_samples"] = report["estimate_samples"]
         merged_usage = _merge_usage_dicts(report.get("usage"), usage)
         if merged_usage is not None:
             saved["usage"] = merged_usage
@@ -152,23 +157,23 @@ class ReportStore:
         if prepared is not None:
             self.save(path, prepared)
 
-    def load_chapter_usages(self, directory: Path) -> dict[int, UsageSummary]:
-        """Load accumulated usage summaries keyed by chapter number from *directory*."""
-        if not directory.is_dir():
-            return {}
-        usages: dict[int, UsageSummary] = {}
+    def chapter_reports(self, directory: Path) -> Iterator[tuple[int, dict[str, Any]]]:
         try:
             entries = sorted(directory.iterdir())
         except OSError:
-            return {}
+            return
         for entry in entries:
             match = _CHAPTER_REPORT_RE.fullmatch(entry.name)
-            if match is None or not entry.is_file():
-                continue
-            usage = UsageSummary.from_dict(self.load(entry).get("usage"))
+            if match and entry.is_file():
+                yield int(match.group(1)), self.load(entry)
+
+    def load_chapter_usages(self, directory: Path) -> dict[int, UsageSummary]:
+        """Load accumulated usage summaries keyed by chapter number from *directory*."""
+        usages: dict[int, UsageSummary] = {}
+        for chapter_number, report in self.chapter_reports(directory):
+            usage = UsageSummary.from_dict(report.get("usage"))
             if usage is None or usage.is_empty:
                 continue
-            chapter_number = int(match.group(1))
             if chapter_number in usages:
                 usages[chapter_number] = merge_usage_summaries(usages[chapter_number], usage)
             else:

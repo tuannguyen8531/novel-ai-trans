@@ -343,6 +343,13 @@ class TranslationRequestPayload(BaseModel):
     limit: int | None = Field(None, ge=0)
 
 
+class TranslationEstimate(BaseModel):
+    chapters: int
+    input_tokens: int
+    output_tokens: int
+    samples: int
+
+
 class PackRequestPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

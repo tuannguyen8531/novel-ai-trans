@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import {
   Sparkles,
   Sliders,
@@ -11,16 +11,20 @@ import {
 } from '@lucide/vue'
 import JobMonitor from '@/components/JobMonitor.vue'
 import CustomSelect from '@/components/common/CustomSelect.vue'
+import { useExchangeRate } from '@/composables/exchange'
+import { useModelPricing } from '@/composables/models'
+import { useSettingsStore } from '@/composables/settings'
 import { useTranslation } from '@/composables/translation'
 import { getNovelCoverUrl } from '@/composables/novels'
 import { formatLanguage } from '@/language'
+import { formatUsd, formatVnd } from '@/usage'
 import placeholderCover from '@/assets/placeholder-cover.png'
 import { t } from '@/i18n'
 
 const {
   novel, target, source, provider, start, end, limit, force, resume, failedOnly, review,
   summary, translateMetadata, jobId, error, novelOptions, remainingChapters,
-  startTranslation
+  startTranslation, workload, workloadLoading
 } = useTranslation()
 
 const novelSelectOptions = computed(() => {
@@ -70,6 +74,71 @@ const totalChapters = computed(() => {
 const remainingCount = computed(() => {
   if (!selectedNovelObj.value) return 0
   return remainingChapters(selectedNovelObj.value)
+})
+
+const settings = useSettingsStore()
+const { usdVndRate, ensureExchangeRate } = useExchangeRate()
+
+onMounted(() => {
+  if (!settings.settings) {
+    void settings.refresh()
+  }
+  void ensureExchangeRate()
+})
+
+const activeProvider = computed(() => provider.value || settings.settings?.llm_provider || '')
+
+const activeModel = computed(() => {
+  const s = settings.settings
+  if (!s) return ''
+  switch (activeProvider.value) {
+    case 'ollama':
+      return s.ollama_model
+    case 'gemini':
+      return s.gemini_model
+    case 'openrouter':
+      return s.openrouter_model
+    case 'openai':
+      return s.openai_model
+    default:
+      return ''
+  }
+})
+
+const activeBaseUrl = computed(() => {
+  const s = settings.settings
+  if (!s) return ''
+  if (activeProvider.value === 'ollama') return s.ollama_base_url
+  if (activeProvider.value === 'openai') return s.openai_base_url
+  return ''
+})
+
+const { pricing: activePricing } = useModelPricing(activeProvider, activeModel, activeBaseUrl)
+
+const estimatedCost = computed(() => {
+  const p = activePricing.value
+  if (!selectedNovelObj.value || !p) return null
+  if (!p.priced || p.input_per_million === null || p.output_per_million === null) {
+    return { text: t('pricing_unavailable'), tooltip: activeModel.value }
+  }
+  if (p.input_per_million === 0 && p.output_per_million === 0) {
+    return { text: t('model_pricing_free'), tooltip: activeModel.value }
+  }
+  const estimate = workload.value
+  if (!estimate) return null
+  const chapters = estimate.chapters
+  const estUsd = (estimate.input_tokens * p.input_per_million + estimate.output_tokens * p.output_per_million) / 1_000_000
+  const usdText = chapters > 0 ? `~${formatUsd(estUsd)}` : formatUsd(0)
+  const vndText = formatVnd(estUsd, usdVndRate.value)
+  const text = vndText ? `${usdText} (${vndText})` : usdText
+  const tooltip = t('estimated_cost_tooltip', {
+    chapters,
+    basis: estimate.samples ? t('estimate_history', { count: estimate.samples }) : t('estimate_no_history'),
+    model: activeModel.value,
+    input: formatUsd(p.input_per_million),
+    output: formatUsd(p.output_per_million)
+  })
+  return { text, tooltip }
 })
 
 const activePreset = computed<'all' | 'failed' | null>(() => {
@@ -380,6 +449,13 @@ function toggleScopePreset(preset: 'all' | 'failed') {
               <span class="bp-label">{{ $t("summary") }}</span>
               <span class="bp-val" :class="{ 'bp-val-highlight': summary }">
                 {{ summary ? $t('enabled') : $t('disabled') }}
+              </span>
+            </div>
+
+            <div v-if="estimatedCost" class="blueprint-item" :title="estimatedCost.tooltip">
+              <span class="bp-label">{{ $t("estimated_cost") }}</span>
+              <span class="bp-val bp-val-mono" :class="{ 'is-updating': workloadLoading }">
+                {{ estimatedCost.text }}
               </span>
             </div>
           </div>
@@ -746,6 +822,16 @@ function toggleScopePreset(preset: 'all' | 'failed') {
 .bp-val-highlight {
   color: var(--accent);
   font-weight: 700;
+}
+
+.bp-val-mono {
+  font-family: var(--font-mono, monospace);
+  font-variant-numeric: tabular-nums;
+  transition: opacity 0.15s ease;
+}
+
+.bp-val-mono.is-updating {
+  opacity: 0.55;
 }
 
 .launch-btn {
