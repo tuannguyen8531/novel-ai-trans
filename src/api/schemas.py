@@ -127,6 +127,12 @@ class OllamaAccountResponse(BaseModel):
     detail: str | None = None
 
 
+class ExchangeRateResponse(BaseModel):
+    usd_vnd: float | None = None
+    source: str | None = None
+    updated_at: str | None = None
+
+
 class SettingsPersistResponse(BaseModel):
     path: str
     changed_keys: list[str]
@@ -147,6 +153,17 @@ class CreateNovelPayload(BaseModel):
     illustration_url: str | None = None
 
 
+class UsageSummaryResponse(BaseModel):
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    cached_tokens: int = 0
+    reasoning_tokens: int = 0
+    total_tokens: int = 0
+    calls: int = 0
+    cost_usd: float | None = None
+    unpriced_calls: int = 0
+
+
 class NovelChapterStatus(BaseModel):
     number: int
     has_source: bool
@@ -154,6 +171,7 @@ class NovelChapterStatus(BaseModel):
     target: str | None = None
     title: str | None = None
     source_title: str | None = None
+    usage: UsageSummaryResponse | None = None
 
 
 class NovelTargetProgress(BaseModel):
@@ -162,6 +180,7 @@ class NovelTargetProgress(BaseModel):
     failed: int
     warnings: int
     total: int
+    usage: UsageSummaryResponse | None = None
 
 
 class NovelSummary(BaseModel):
@@ -173,6 +192,7 @@ class NovelSummary(BaseModel):
     targets: list[NovelTargetProgress]
     has_illustrations: bool
     illustration_url: str | None = None
+    usage: UsageSummaryResponse | None = None
 
 
 class NovelDetail(NovelSummary):

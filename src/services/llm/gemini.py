@@ -84,6 +84,7 @@ class GeminiProvider(BaseProvider):
             response_body=data,
             status_code=response.status_code,
             duration_ms=duration,
+            model=config.gemini_model,
         )
 
         candidates = data.get("candidates", [])

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
   Terminal,
   Copy,
@@ -11,9 +11,11 @@ import {
 } from '@lucide/vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
+import { useExchangeRate } from '@/composables/exchange'
 import { useJobsStore } from '@/composables/jobs'
 import type { JobModel } from '@/api/types'
 import { formatJobKind } from '@/i18n'
+import { formatUsageInline, formatUsageTooltip } from '@/usage'
 
 const props = withDefaults(defineProps<{ job?: JobModel; jobId?: string; live?: boolean }>(), {
   job: undefined,
@@ -21,6 +23,11 @@ const props = withDefaults(defineProps<{ job?: JobModel; jobId?: string; live?: 
   live: true
 })
 const jobs = useJobsStore()
+const { usdVndRate, ensureExchangeRate } = useExchangeRate()
+
+onMounted(() => {
+  void ensureExchangeRate()
+})
 const error = ref<string | null>(null)
 const consoleLog = ref<HTMLElement | null>(null)
 const cancellingRequest = ref(false)
@@ -67,6 +74,12 @@ const progress = computed(() => {
   const pct = total > 0 ? Math.min(100, (current / total) * 100) : 0
   return { current, total, pct, chapter: p.chapter as number | undefined, message: p.message as string | undefined }
 })
+
+const jobUsageRaw = computed(() => (
+  localJob.value?.result?.usage ?? localJob.value?.progress?.run_usage ?? null
+))
+const jobUsageText = computed(() => formatUsageInline(jobUsageRaw.value, usdVndRate.value))
+const jobUsageTooltip = computed(() => formatUsageTooltip(jobUsageRaw.value, usdVndRate.value))
 
 const canForceStop = computed(() => (
   localJob.value?.force_stoppable === true
@@ -123,6 +136,7 @@ async function copyLogs() {
           <span class="job-kind-badge">{{ formatJobKind(localJob.kind) }}</span>
           <span v-if="localJob.novel" class="job-novel-tag">{{ localJob.novel }}</span>
           <code class="job-id-code">{{ localJob.id.slice(0, 8) }}</code>
+          <span v-if="jobUsageText" class="job-usage-pill" :title="jobUsageTooltip">{{ jobUsageText }}</span>
         </div>
         <StatusBadge :status="localJob.status" />
       </div>
@@ -268,6 +282,17 @@ async function copyLogs() {
 
 .job-id-code {
   font-size: 0.75rem;
+}
+
+.job-usage-pill {
+  font-size: 0.75rem;
+  font-family: var(--font-mono, monospace);
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-secondary);
+  padding: 0.15rem 0.5rem;
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-subtle);
 }
 
 .monitor-progress-box {

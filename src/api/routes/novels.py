@@ -125,7 +125,8 @@ def novel_chapters(
     _: AuthenticatedPrincipal,
 ) -> list[NovelChapterStatus]:
     root = identity.resolve_root(app_config.get_config().translated_dir)
-    return [NovelChapterStatus(**asdict(chapter)) for chapter in chapters.list_chapters(root, name)]
+    report_root = get_state().jobs_dir.parent / "reports"
+    return [NovelChapterStatus(**asdict(chapter)) for chapter in chapters.list_chapters(root, name, report_root=report_root)]
 
 
 @router.put("/novels/{name}/warnings/ignore")

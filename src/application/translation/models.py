@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from src.domain.pricing import UsageSummary
+
 
 @dataclass
 class TranslationRequest:
@@ -35,3 +37,4 @@ class TranslationResult:
     started_at: float
     finished_at: float
     cancelled: bool = False
+    usage: UsageSummary | None = None

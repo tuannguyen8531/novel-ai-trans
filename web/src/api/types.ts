@@ -75,6 +75,23 @@ export interface OllamaAccount {
   detail: string | null
 }
 
+export interface ExchangeRateResponse {
+  usd_vnd: number | null
+  source: string | null
+  updated_at: string | null
+}
+
+export interface UsageSummary {
+  prompt_tokens: number
+  completion_tokens: number
+  cached_tokens: number
+  reasoning_tokens: number
+  total_tokens: number
+  calls: number
+  cost_usd: number | null
+  unpriced_calls: number
+}
+
 export interface NovelSummary {
   name: string
   title: string | null
@@ -84,6 +101,7 @@ export interface NovelSummary {
   targets: NovelTargetProgress[]
   has_illustrations: boolean
   illustration_url?: string | null
+  usage?: UsageSummary | null
 }
 
 export interface NovelTargetProgress {
@@ -92,6 +110,7 @@ export interface NovelTargetProgress {
   failed: number
   warnings: number
   total: number
+  usage?: UsageSummary | null
 }
 
 export interface NovelTranslationProgress {
@@ -115,6 +134,7 @@ export interface NovelChapterStatus {
   target: string | null
   title?: string | null
   source_title?: string | null
+  usage?: UsageSummary | null
 }
 
 export interface ChapterContentResponse {

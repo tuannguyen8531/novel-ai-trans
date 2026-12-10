@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { AlertCircle } from '@lucide/vue'
 import type { NovelSummary, NovelTargetProgress } from '@/api/types'
+import { useExchangeRate } from '@/composables/exchange'
 import { getNovelCoverUrl } from '@/composables/novels'
 import { t } from '@/i18n'
+import { formatUsageChip, formatUsageTooltip } from '@/usage'
 import placeholderCover from '@/assets/placeholder-cover.png'
 import StatusBadge from '@/components/common/StatusBadge.vue'
 
@@ -47,6 +49,17 @@ const languageLabel = computed(() => {
   if (lang) return lang.toUpperCase()
   return t('auto')
 })
+
+const { usdVndRate, ensureExchangeRate } = useExchangeRate()
+
+onMounted(() => {
+  if (props.novel.usage?.cost_usd !== null && props.novel.usage?.cost_usd !== undefined) {
+    void ensureExchangeRate()
+  }
+})
+
+const usageChip = computed(() => formatUsageChip(props.novel.usage))
+const usageTooltip = computed(() => formatUsageTooltip(props.novel.usage, usdVndRate.value))
 </script>
 
 <template>
@@ -130,6 +143,7 @@ const languageLabel = computed(() => {
             size="sm"
           />
         </div>
+        <span v-if="usageChip" class="card-cost-pill" :title="usageTooltip">{{ usageChip }}</span>
       </div>
     </div>
   </div>
@@ -308,10 +322,22 @@ const languageLabel = computed(() => {
 .card-footer {
   display: flex;
   align-items: center;
-  justify-content: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
   margin-top: auto;
   padding-top: 0.75rem;
   border-top: 1px solid var(--border-subtle);
+}
+
+.card-cost-pill {
+  font-size: 0.72rem;
+  font-family: var(--font-mono, monospace);
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-muted);
+  padding: 0.15rem 0.45rem;
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-subtle);
 }
 
 .card-status {

@@ -16,10 +16,12 @@ from src.application.novel.metadata import metadata
 from src.domain.formatting import format_relationships_shorthand
 from src.domain.glossary import format_glossary_for_prompt, select_active_glossary_terms
 from src.domain.language import normalize_source_language, normalize_target_language, target_language_name
+from src.domain.pricing import UsageSummary
 from src.prompts import render_prompt
 from src.services.glossary.repository import get_active_context, load_glossary
 from src.services.llm import get_llm
 from src.services.llm.cancellation import GenerationCancelledError, cancellation_scope
+from src.services.llm.usage import usage_scope
 from src.services.logger import log_ai_call
 from src.utils import files as file_utils
 from src.utils.json import parse_json_object
@@ -34,6 +36,7 @@ class LocalizationResult:
     target_language: str
     localized: dict[str, str]
     skipped: list[str]
+    usage: UsageSummary | None = None
 
 
 def _source_hash(value: str) -> str:
@@ -162,13 +165,15 @@ def localize_metadata(
     user_prompt += json.dumps(user_payload, ensure_ascii=False, indent=2)
 
     try:
-        with cancellation_scope(cancel_event):
+        with cancellation_scope(cancel_event), usage_scope(propagate=False) as usage_acc:
             response = get_llm().generate(system_prompt, user_prompt, "localize")
             parsed = parse_json_object(response)
     except GenerationCancelledError as error:
         raise OperationCancelledError("Metadata translation cancelled.") from error
     except Exception as error:
         raise ExternalServiceError(f"Failed to translate novel metadata: {error}") from error
+
+    localized_usage = usage_acc.snapshot()
 
     localized: dict[str, str] = {}
     for field in pending:
@@ -192,4 +197,10 @@ def localize_metadata(
         source_values=source_values,
         origin="ai",
     )
-    return LocalizationResult(novel_name, target, localized, skipped)
+    return LocalizationResult(
+        novel_name,
+        target,
+        localized,
+        skipped,
+        usage=localized_usage if not localized_usage.is_empty else None,
+    )

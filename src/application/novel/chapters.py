@@ -11,6 +11,7 @@ from src.application import config as app_config
 from src.application.errors import ApplicationValidationError, ResourceNotFoundError
 from src.application.novel.identity import require_path
 from src.domain.language import SUPPORTED_TARGET_LANGUAGES, normalize_target_language
+from src.domain.pricing import UsageSummary
 from src.domain.quality import post_check_translation, source_language_fragments
 from src.services import catalog as catalog_repository
 from src.services import chapters as chapter_service
@@ -33,6 +34,7 @@ class Chapter:
     target: str | None
     title: str | None
     source_title: str | None
+    usage: UsageSummary | None = None
 
 
 @dataclass(frozen=True)
@@ -76,12 +78,19 @@ class PostCheckReview:
     previous_output_exists: bool
 
 
-def list_chapters(root: Path, name: str) -> list[Chapter]:
+def list_chapters(root: Path, name: str, *, report_root: Path | None = None) -> list[Chapter]:
     novel_root = require_path(root, name)
+    paths.validate_novel_name(name)
     input_dir = paths.novel_input_dir_from_root(novel_root)
     sources = chapter_service.scan(input_dir)
     outputs = {
         target: chapter_service.scan(paths.novel_output_dir_from_root(novel_root, target))
+        for target in SUPPORTED_TARGET_LANGUAGES
+    }
+    reports_base = report_root or paths.REPORT_DIR
+    report_store = ReportStore()
+    usage_by_target = {
+        target: report_store.load_chapter_usages(paths.resolve_within(reports_base, target, name))
         for target in SUPPORTED_TARGET_LANGUAGES
     }
     result: list[Chapter] = []
@@ -100,6 +109,7 @@ def list_chapters(root: Path, name: str) -> list[Chapter]:
                     target=target,
                     title=title,
                     source_title=source_title,
+                    usage=usage_by_target[target].get(number),
                 )
             )
     return result

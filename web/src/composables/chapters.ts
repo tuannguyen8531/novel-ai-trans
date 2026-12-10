@@ -1,6 +1,6 @@
 import { computed, onUnmounted, ref, toValue, watch, type MaybeRefOrGetter } from 'vue'
 import { api } from '@/api/client'
-import type { NovelChapterStatus } from '@/api/types'
+import type { NovelChapterStatus, UsageSummary } from '@/api/types'
 
 export function useChapters(novel: MaybeRefOrGetter<string>) {
   const chapters = ref<NovelChapterStatus[]>([])
@@ -14,7 +14,7 @@ export function useChapters(novel: MaybeRefOrGetter<string>) {
   let resizeObserver: ResizeObserver | null = null
 
   const columns = computed(() => {
-    const minWidth = 140
+    const minWidth = 168
     const gap = 7.2
     return Math.max(1, Math.floor((containerWidth.value + gap) / (minWidth + gap)))
   })
@@ -26,6 +26,15 @@ export function useChapters(novel: MaybeRefOrGetter<string>) {
     }
     const sorted = [...sources].sort((a, b) => a - b)
     return ascending.value ? sorted : sorted.reverse()
+  })
+  const chapterUsages = computed(() => {
+    const map = new Map<string, UsageSummary>()
+    for (const status of chapters.value) {
+      if (status.usage) {
+        map.set(`${status.target ?? ''}:${status.number}`, status.usage)
+      }
+    }
+    return map
   })
   const totalPages = computed(() => Math.max(1, Math.ceil(numbers.value.length / perPage.value)))
   const pagedNumbers = computed(() => {
@@ -78,6 +87,8 @@ export function useChapters(novel: MaybeRefOrGetter<string>) {
   }
 
   return {
+    chapters,
+    chapterUsages,
     loading,
     addSaving,
     addError,

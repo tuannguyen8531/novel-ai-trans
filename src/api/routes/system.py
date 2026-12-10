@@ -12,6 +12,7 @@ from src import paths
 from src.api.dependencies import AuthenticatedPrincipal, get_state
 from src.api.errors import ExternalServiceError
 from src.api.schemas import (
+    ExchangeRateResponse,
     OllamaAccountResponse,
     ProviderCheckRequest,
     ProviderCheckResponse,
@@ -34,6 +35,7 @@ from src.api.services.providers import (
 )
 from src.api.services.settings import apply_settings_patch, build_settings_response, persist_config_to_settings
 from src.application import config as app_config
+from src.application.pricing import get_exchange_rate
 
 router = APIRouter(tags=["settings"])
 _logger = logging.getLogger(__name__)
@@ -167,6 +169,15 @@ def persist_provider_settings(
 @router.get("/providers", response_model=ProvidersResponse)
 def get_providers(_: AuthenticatedPrincipal) -> ProvidersResponse:
     return list_providers()
+
+
+@router.get("/exchange-rate", response_model=ExchangeRateResponse)
+async def get_usd_vnd_exchange_rate(_: AuthenticatedPrincipal) -> ExchangeRateResponse:
+    get_state()
+    rate = await asyncio.to_thread(get_exchange_rate)
+    if rate is None:
+        return ExchangeRateResponse()
+    return ExchangeRateResponse(usd_vnd=rate.usd_vnd, source=rate.source, updated_at=rate.updated_at)
 
 
 @router.get("/providers/ollama/account", response_model=OllamaAccountResponse)

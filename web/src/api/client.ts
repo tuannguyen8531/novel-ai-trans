@@ -7,6 +7,7 @@ import type {
   ConfigSummary,
   DraftDetail,
   DraftSummary,
+  ExchangeRateResponse,
   GenreCatalog,
   GlossaryApplyResponse,
   GlossaryResponse,
@@ -101,6 +102,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export const api = {
   health: () => request<HealthResponse>('/api/health'),
+  getExchangeRate: () => request<ExchangeRateResponse>('/api/exchange-rate'),
   getSettings: () => request<Settings>('/api/settings'),
   patchSettings: (patch: SettingsPatch) =>
     request<Settings>('/api/settings', {

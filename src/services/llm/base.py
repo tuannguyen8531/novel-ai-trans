@@ -15,6 +15,7 @@ import httpx2 as httpx
 
 from src.config import config
 from src.services.llm.cancellation import check_cancelled, wait_for_retry
+from src.services.llm.usage import record_response_usage
 from src.services.logger import log_api_request_received, log_api_request_sent, log_error
 
 STRUCTURED_JSON_CALL_TYPES = {"learn", "address", "review", "localize"}
@@ -256,8 +257,11 @@ class BaseProvider(ABC):
         response_body: dict,
         status_code: int,
         duration_ms: float,
+        *,
+        model: str = "",
+        base_url: str = "",
     ):
-        """Log the API response after it arrives."""
+        """Log the API response after it arrives and record token/cost usage."""
         log_api_request_received(
             call_id=call_id,
             call_type=call_type,
@@ -266,6 +270,12 @@ class BaseProvider(ABC):
             response_body=response_body,
             status_code=status_code,
             duration_ms=duration_ms,
+        )
+        record_response_usage(
+            provider=self.provider_name,
+            model=model,
+            base_url=base_url,
+            response_body=response_body,
         )
 
     def _extract_text_content(self, content: Any) -> str:
