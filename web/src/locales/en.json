@@ -601,6 +601,7 @@
   "api_calls_count": "{count} API calls",
   "cached_tokens_count": "Cached: {count}",
   "pricing_unavailable": "pricing unavailable",
+  "unpriced_calls_count": "{count} unpriced calls",
   "reasoning_tokens_count": "Reasoning: {count}",
   "usage_tokens_breakdown": "{total} tokens ({input} in / {output} out)",
   "url_placeholder": "https://...",

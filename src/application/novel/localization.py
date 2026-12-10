@@ -10,6 +10,7 @@ from pathlib import Path
 from threading import Event
 from typing import Literal
 
+from src import paths
 from src.application.errors import ExternalServiceError, OperationCancelledError
 from src.application.novel.identity import require_path
 from src.application.novel.metadata import metadata
@@ -23,6 +24,7 @@ from src.services.llm import get_llm
 from src.services.llm.cancellation import GenerationCancelledError, cancellation_scope
 from src.services.llm.usage import usage_scope
 from src.services.logger import log_ai_call
+from src.services.translation.reports import ReportStore
 from src.utils import files as file_utils
 from src.utils.json import parse_json_object
 
@@ -103,6 +105,7 @@ def localize_metadata(
     fields: tuple[MetadataField, ...] = SUPPORTED_FIELDS,
     force: bool = False,
     cancel_event: Event | None = None,
+    report_root: Path | None = None,
 ) -> LocalizationResult:
     """Translate missing/stale AI metadata fields for one target language."""
     novel_root = require_path(root, novel_name)
@@ -164,16 +167,26 @@ def localize_metadata(
         user_prompt += f"{characters}\n\n"
     user_prompt += json.dumps(user_payload, ensure_ascii=False, indent=2)
 
-    try:
-        with cancellation_scope(cancel_event), usage_scope(propagate=False) as usage_acc:
-            response = get_llm().generate(system_prompt, user_prompt, "localize")
-            parsed = parse_json_object(response)
-    except GenerationCancelledError as error:
-        raise OperationCancelledError("Metadata translation cancelled.") from error
-    except Exception as error:
-        raise ExternalServiceError(f"Failed to translate novel metadata: {error}") from error
+    def _persist_metadata_usage(summary: UsageSummary) -> None:
+        if summary.is_empty:
+            return
+        report_path = paths.metadata_report_path(novel_name, target, report_root=report_root)
+        ReportStore().record_usage(report_path, summary.to_dict())
+
+    with usage_scope(propagate=False) as usage_acc:
+        try:
+            with cancellation_scope(cancel_event):
+                response = get_llm().generate(system_prompt, user_prompt, "localize")
+                parsed = parse_json_object(response)
+        except GenerationCancelledError as error:
+            _persist_metadata_usage(usage_acc.snapshot())
+            raise OperationCancelledError("Metadata translation cancelled.") from error
+        except Exception as error:
+            _persist_metadata_usage(usage_acc.snapshot())
+            raise ExternalServiceError(f"Failed to translate novel metadata: {error}") from error
 
     localized_usage = usage_acc.snapshot()
+    _persist_metadata_usage(localized_usage)
 
     localized: dict[str, str] = {}
     for field in pending:

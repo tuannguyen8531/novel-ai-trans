@@ -115,6 +115,8 @@ def extract_token_usage(response_body: dict[str, Any] | Any) -> TokenUsage | Non
         completion = _non_neg_int(usage.get("completion_tokens") if "completion_tokens" in usage else usage.get("output_tokens"))
         prompt_details = usage.get("prompt_tokens_details") or usage.get("input_tokens_details")
         cached = _non_neg_int(prompt_details.get("cached_tokens")) if isinstance(prompt_details, dict) else 0
+        if cached == 0:
+            cached = _non_neg_int(usage.get("prompt_cache_hit_tokens"))
         completion_details = usage.get("completion_tokens_details") or usage.get("output_tokens_details")
         reasoning = _non_neg_int(completion_details.get("reasoning_tokens")) if isinstance(completion_details, dict) else 0
         total = _non_neg_int(usage.get("total_tokens"))
@@ -248,7 +250,7 @@ def format_usd(cost_usd: float | None, *, unpriced_calls: int = 0) -> str:
     """Format a USD amount compactly for logs, notifications, and UI."""
     if cost_usd is None:
         return "N/A"
-    prefix = "~" if unpriced_calls > 0 and cost_usd > 0 else ""
+    prefix = "~" if unpriced_calls > 0 else ""
     if cost_usd == 0:
         formatted = "$0.00"
     elif cost_usd < 0.0001:

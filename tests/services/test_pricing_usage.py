@@ -7,7 +7,7 @@ import os
 import time
 from pathlib import Path
 
-import httpx
+import httpx2 as httpx
 import pytest
 
 from src import paths
@@ -83,18 +83,34 @@ def test_resolve_model_pricing_local_free_and_catalog() -> None:
     assert openai_ollama is not None
     assert openai_ollama.input_per_million == 0.14
 
-    # OpenAI local loopback server -> $0
-    local_vllm = pricing.resolve_model_pricing(
+    # OpenAI local loopback server is NOT assumed free (could be a paid proxy)
+    local_unknown = pricing.resolve_model_pricing(
         provider="openai",
         model="custom-local",
         base_url="http://127.0.0.1:8000/v1",
         catalog=SAMPLE_CATALOG,
         allow_network=False,
     )
-    assert local_vllm is not None
-    assert local_vllm.input_per_million == 0.0
+    assert local_unknown is None
 
-    # :free model tag -> $0
+    # Localhost proxy matching a catalog entry uses catalog pricing instead of $0
+    proxy_catalog = {
+        "local-proxy": {
+            "api": "http://127.0.0.1:4000/v1",
+            "models": {"paid-model": {"cost": {"input": 1.0, "output": 4.0}}},
+        }
+    }
+    local_proxy = pricing.resolve_model_pricing(
+        provider="openai",
+        model="paid-model",
+        base_url="http://127.0.0.1:4000/v1",
+        catalog=proxy_catalog,
+        allow_network=False,
+    )
+    assert local_proxy is not None
+    assert local_proxy.output_per_million == 4.0
+
+    # :free and -free model tags -> $0
     free_or = pricing.resolve_model_pricing(
         provider="openrouter",
         model="google/gemma-3-27b:free",
@@ -103,6 +119,16 @@ def test_resolve_model_pricing_local_free_and_catalog() -> None:
     )
     assert free_or is not None
     assert free_or.output_per_million == 0.0
+
+    free_dash = pricing.resolve_model_pricing(
+        provider="openai",
+        model="deepseek/deepseek-v4.1-flash-1017-free",
+        base_url="https://api.tokenrouter.com/v1",
+        catalog=SAMPLE_CATALOG,
+        allow_network=False,
+    )
+    assert free_dash is not None
+    assert free_dash.output_per_million == 0.0
 
     # Gemini paid & free models
     gemma_free = pricing.resolve_model_pricing(

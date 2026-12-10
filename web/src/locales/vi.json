@@ -601,6 +601,7 @@
   "api_calls_count": "{count} lượt gọi API",
   "cached_tokens_count": "Cache: {count}",
   "pricing_unavailable": "chưa có đơn giá",
+  "unpriced_calls_count": "{count} lượt chưa có đơn giá",
   "reasoning_tokens_count": "Suy luận: {count}",
   "usage_tokens_breakdown": "{total} token ({input} vào / {output} ra)",
   "url_placeholder": "https://...",

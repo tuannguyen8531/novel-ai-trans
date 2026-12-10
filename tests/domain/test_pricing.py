@@ -104,9 +104,30 @@ def test_merge_usage_summaries_tracks_partial_unpriced_calls() -> None:
     assert restored.unpriced_calls == 1
 
 
+def test_extract_token_usage_deepseek_prompt_cache_hit_tokens() -> None:
+    payload = {
+        "usage": {
+            "prompt_tokens": 3514,
+            "completion_tokens": 8933,
+            "total_tokens": 12447,
+            "prompt_cache_hit_tokens": 2000,
+            "completion_tokens_details": {"reasoning_tokens": 5781},
+        }
+    }
+    usage = extract_token_usage(payload)
+    assert usage == TokenUsage(
+        prompt_tokens=3514,
+        completion_tokens=8933,
+        cached_tokens=2000,
+        reasoning_tokens=5781,
+        total_tokens=12447,
+    )
+
+
 def test_format_usd_tiers() -> None:
     assert format_usd(None) == "N/A"
     assert format_usd(0.0) == "$0.00"
+    assert format_usd(0.0, unpriced_calls=1) == "~$0.00"
     assert format_usd(0.000045) == "$0.000045"
     assert format_usd(0.0018) == "$0.0018"
     assert format_usd(0.145) == "$0.145"

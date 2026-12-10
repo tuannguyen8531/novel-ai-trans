@@ -237,14 +237,29 @@ class TranslationWorkflow:
                 )
 
                 with usage_scope() as chapter_usage_acc:
+                    report_path = paths.translation_report_path(
+                        self.config,
+                        novel,
+                        chapter_number,
+                        target,
+                        report_root=self.report_root,
+                    )
+                    usage_persisted = False
+
+                    def persist_unrecorded_usage(
+                        *,
+                        active_report_path: Path = report_path,
+                    ) -> None:
+                        nonlocal usage_persisted
+                        if usage_persisted:
+                            return
+                        snapshot = chapter_usage_acc.snapshot()
+                        if snapshot.is_empty:
+                            return
+                        self.reports.record_usage(active_report_path, snapshot.to_dict())
+                        usage_persisted = True
+
                     try:
-                        report_path = paths.translation_report_path(
-                            self.config,
-                            novel,
-                            chapter_number,
-                            target,
-                            report_root=self.report_root,
-                        )
                         published_checkpoint: dict[str, list[int]] | None = None
 
                         def publish(
@@ -255,13 +270,14 @@ class TranslationWorkflow:
                             active_chapter: int = chapter_number,
                             active_checkpoint: dict[str, list[int]] = checkpoint,
                         ) -> None:
-                            nonlocal published_checkpoint
+                            nonlocal published_checkpoint, usage_persisted
                             chapter_snapshot = chapter_usage_acc.snapshot()
+                            usage_payload = chapter_snapshot.to_dict() if not chapter_snapshot.is_empty else None
                             report = self.reports.prepare_output_check(
                                 active_report_path,
                                 issue_codes=issue_codes,
                                 content=content,
-                                usage=chapter_snapshot.to_dict() if not chapter_snapshot.is_empty else None,
+                                usage=usage_payload,
                             )
                             published_checkpoint = publisher.publish(
                                 ChapterPublication(
@@ -273,8 +289,10 @@ class TranslationWorkflow:
                                     content=content,
                                     report=report,
                                     checkpoint=active_checkpoint,
+                                    usage=usage_payload,
                                 )
                             )
+                            usage_persisted = True
 
                         ok, output_chars, elapsed, new_terms = translate_chapter(
                             chapter_path,
@@ -292,16 +310,10 @@ class TranslationWorkflow:
                             cancel_event=cancel_event,
                         )
                     except OperationCancelledError, GenerationCancelledError:
+                        persist_unrecorded_usage()
                         cancelled = True
                         break
                     except TranslationQualityError as error:
-                        report_path = paths.translation_report_path(
-                            self.config,
-                            novel,
-                            chapter_number,
-                            target,
-                            report_root=self.report_root,
-                        )
                         rejected_usage = chapter_usage_acc.snapshot()
                         self.reports.save_rejection(
                             report_path,
@@ -320,6 +332,7 @@ class TranslationWorkflow:
                             total_chunks=error.total_chunks,
                             usage=rejected_usage.to_dict() if not rejected_usage.is_empty else None,
                         )
+                        usage_persisted = True
                         run_snapshot = run_usage_acc.snapshot()
                         self._record_failure(
                             checkpoint,
@@ -350,6 +363,7 @@ class TranslationWorkflow:
                             f"Could not safely publish chapter {chapter_number}; recovery is required."
                         ) from error
                     except Exception as error:  # noqa: BLE001 - record and continue
+                        persist_unrecorded_usage()
                         failed_usage = chapter_usage_acc.snapshot()
                         run_snapshot = run_usage_acc.snapshot()
                         self._record_failure(
@@ -378,6 +392,7 @@ class TranslationWorkflow:
                         checkpoint = published_checkpoint
                         success_count += 1
                     else:
+                        persist_unrecorded_usage()
                         failures.append(chapter_number)
                         checkpoint.setdefault("failed", []).append(chapter_number)
                         self.checkpoints.save(checkpoint_path, checkpoint)

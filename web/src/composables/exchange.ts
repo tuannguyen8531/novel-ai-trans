@@ -19,10 +19,10 @@ export function useExchangeRate() {
       .then((res) => {
         if (typeof res.usd_vnd === 'number' && Number.isFinite(res.usd_vnd) && res.usd_vnd > 0) {
           usdVndRate.value = res.usd_vnd
+          loaded = true
         }
         exchangeSource.value = res.source
         exchangeUpdatedAt.value = res.updated_at
-        loaded = true
       })
       .catch(() => {
         // Leave usdVndRate null; UI falls back to USD only.

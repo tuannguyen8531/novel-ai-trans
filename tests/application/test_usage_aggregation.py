@@ -63,6 +63,10 @@ def test_report_store_accumulates_and_summarizes_usage(tmp_path: Path) -> None:
         content="chapter 2",
         usage=UsageSummary(prompt_tokens=2000, completion_tokens=800, total_tokens=2800, calls=2, cost_usd=0.0045).to_dict(),
     )
+    store.record_usage(
+        report_dir / "metadata.json",
+        UsageSummary(prompt_tokens=300, completion_tokens=100, total_tokens=400, calls=1, cost_usd=0.0005).to_dict(),
+    )
 
     by_chapter = store.load_chapter_usages(report_dir)
     assert set(by_chapter.keys()) == {1, 2}
@@ -70,10 +74,10 @@ def test_report_store_accumulates_and_summarizes_usage(tmp_path: Path) -> None:
 
     novel_total = store.summarize_directory(report_dir)
     assert novel_total is not None
-    assert novel_total.total_tokens == 4900
-    assert novel_total.calls == 5
+    assert novel_total.total_tokens == 5300
+    assert novel_total.calls == 6
     assert novel_total.cost_usd is not None
-    assert abs(novel_total.cost_usd - 0.0075) < 1e-9
+    assert abs(novel_total.cost_usd - 0.0080) < 1e-9
 
 
 def test_catalog_and_chapters_expose_persisted_usage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -140,3 +144,117 @@ def test_format_usage_line_and_console_progress() -> None:
         )
     )
     assert line == "OK Ch.1 -> 3,200 chars - 4.2s [+ 2 terms] · 12,450 tokens ($0.0054)"
+
+
+def test_publisher_rollback_recovery_preserves_usage_without_breaking_hash(tmp_path: Path) -> None:
+    from src.services.translation.checkpoints import CheckpointStore
+    from src.services.translation.publisher import ChapterPublication, ChapterPublisher, PublicationError
+    from src.services.translation.storage import TranslationStorage
+
+    output_dir = tmp_path / "output"
+    report_dir = tmp_path / "reports"
+    progress_path = tmp_path / "progress.json"
+    tx_dir = tmp_path / "transactions"
+    report_path = report_dir / "chapter_001.json"
+
+    storage = TranslationStorage()
+    reports = ReportStore()
+    checkpoints = CheckpointStore()
+    attempt_usage = UsageSummary(prompt_tokens=1000, completion_tokens=500, total_tokens=1500, calls=1, cost_usd=0.25).to_dict()
+
+    def failing_replace(src: Path, dst: Path) -> None:
+        raise OSError("disk full before replace")
+
+    failing_publisher = ChapterPublisher(storage, reports, checkpoints, replace=failing_replace)
+    prepared1 = reports.prepare_output_check(report_path, issue_codes=[], content="draft 1", usage=attempt_usage)
+    with pytest.raises(PublicationError):
+        failing_publisher.publish(
+            ChapterPublication(
+                chapter=1,
+                output_dir=output_dir,
+                report_path=report_path,
+                progress_path=progress_path,
+                transaction_dir=tx_dir,
+                content="draft 1",
+                report=prepared1,
+                checkpoint={"completed": [], "failed": []},
+                usage=attempt_usage,
+            )
+        )
+
+    # Simulate an interrupted recovery: rollback usage was written, but journal remained on disk.
+    journal_files = list(tx_dir.glob("*.json"))
+    assert len(journal_files) == 1
+    saved_journal = journal_files[0].read_text(encoding="utf-8")
+
+    # Recovery rolls back uncommitted output while preserving attempt 1 usage without hash conflict.
+    publisher = ChapterPublisher(storage, reports, checkpoints)
+    assert (
+        publisher.recover(output_dir=output_dir, report_dir=report_dir, progress_path=progress_path, transaction_dir=tx_dir) == 1
+    )
+    assert not (output_dir / "chapter_001.txt").exists()
+    assert abs(reports.load(report_path)["usage"]["cost_usd"] - 0.25) < 1e-9
+
+    # Replaying the same journal after rollback usage was already written must be idempotent (no conflict, no double count).
+    journal_files[0].write_text(saved_journal, encoding="utf-8")
+    assert (
+        publisher.recover(output_dir=output_dir, report_dir=report_dir, progress_path=progress_path, transaction_dir=tx_dir) == 1
+    )
+    assert abs(reports.load(report_path)["usage"]["cost_usd"] - 0.25) < 1e-9
+    assert reports.load(report_path)["usage"]["calls"] == 1
+
+    # Attempt 2 succeeds and accumulates cleanly to $0.50.
+    prepared2 = reports.prepare_output_check(report_path, issue_codes=[], content="final 1", usage=attempt_usage)
+    publisher.publish(
+        ChapterPublication(
+            chapter=1,
+            output_dir=output_dir,
+            report_path=report_path,
+            progress_path=progress_path,
+            transaction_dir=tx_dir,
+            content="final 1",
+            report=prepared2,
+            checkpoint={"completed": [], "failed": []},
+            usage=attempt_usage,
+        )
+    )
+    total = reports.summarize_directory(report_dir)
+    assert total is not None
+    assert total.calls == 2
+    assert total.cost_usd is not None
+    assert abs(total.cost_usd - 0.50) < 1e-9
+
+
+def test_localize_metadata_persists_usage_under_custom_report_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.application.novel.localization import localize_metadata
+    from src.services.llm.usage import current_usage_accumulator
+
+    novel_root = tmp_path / "novels"
+    report_root = tmp_path / "custom-runtime" / "reports"
+    progress_root = tmp_path / "custom-runtime" / "progress"
+    catalog.create(novel_root, "demo", title="Original Title", source_language="zh")
+
+    class FakeLLM:
+        def generate(self, system_prompt: str, user_prompt: str, call_type: str) -> str:
+            acc = current_usage_accumulator()
+            assert acc is not None
+            acc.add(UsageSummary(prompt_tokens=500, completion_tokens=100, total_tokens=600, calls=1, cost_usd=0.10))
+            return '{"title": "Tieu de dich"}'
+
+    monkeypatch.setattr("src.application.novel.localization.get_llm", lambda: FakeLLM())
+    monkeypatch.setattr("src.application.novel.localization.log_ai_call", lambda *args, **kwargs: None)
+
+    result = localize_metadata(novel_root, "demo", "vi", fields=("title",), report_root=report_root)
+    assert result.usage is not None
+    assert abs((result.usage.cost_usd or 0.0) - 0.10) < 1e-9
+
+    summary = catalog.summarize(
+        novel_root,
+        "demo",
+        progress_root=progress_root,
+        report_root=report_root,
+        target_language="vi",
+    )
+    assert summary.usage is not None
+    assert summary.usage.cost_usd is not None
+    assert abs(summary.usage.cost_usd - 0.10) < 1e-9

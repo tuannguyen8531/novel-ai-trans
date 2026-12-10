@@ -443,6 +443,7 @@ async def localize_novel_metadata(
         llm_provider=payload.provider or None,
         target_language=payload.target_language,
     )
+    report_root = get_state().jobs_dir.parent / "reports"
     loop = asyncio.get_running_loop()
 
     def _run(job, emit, cancel_event):
@@ -453,6 +454,7 @@ async def localize_novel_metadata(
             fields=tuple(payload.fields),
             force=payload.force,
             cancel_event=cancel_event,
+            report_root=report_root,
         )
         return asdict(result)
 

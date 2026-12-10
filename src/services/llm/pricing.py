@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-import httpx
+import httpx2 as httpx
 
 from src import paths
 from src.domain.pricing import ModelPricing
@@ -24,7 +24,6 @@ _CATALOG_TTL_SECONDS = 24 * 3600
 _FAILED_FETCH_RETRY_SECONDS = 300.0
 _REQUEST_TIMEOUT_SECONDS = 15.0
 
-_LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "0.0.0.0"})
 _STATIC_PROVIDER_MAP: dict[str, tuple[str, ...]] = {
     "gemini": ("google",),
     "openrouter": ("openrouter",),
@@ -155,11 +154,6 @@ def _extract_host(url: str) -> str:
     return (parsed.hostname or "").lower()
 
 
-def _is_local_url(url: str) -> bool:
-    host = _extract_host(url)
-    return host in _LOCAL_HOSTS
-
-
 def _is_ollama_cloud_model(model: str) -> bool:
     lowered = model.strip().lower()
     return lowered.endswith(":cloud") or lowered.endswith("-cloud")
@@ -264,16 +258,15 @@ def resolve_model_pricing(
     if not normalized_provider or not normalized_model:
         return None
 
-    # Local or explicitly free model tags cost $0.00.
-    if normalized_model.lower().endswith(":free"):
+    # Local Ollama (non-cloud) or explicitly free model tags cost $0.00.
+    lowered_model = normalized_model.lower()
+    if lowered_model.endswith(":free") or lowered_model.endswith("-free"):
         return ModelPricing(input_per_million=0.0, output_per_million=0.0, cache_read_per_million=0.0)
 
     if normalized_provider == "ollama":
         is_cloud = _is_ollama_cloud_model(normalized_model) or _extract_host(base_url) == "ollama.com"
         if not is_cloud:
             return ModelPricing(input_per_million=0.0, output_per_million=0.0, cache_read_per_million=0.0)
-    elif normalized_provider == "openai" and base_url and _is_local_url(base_url):
-        return ModelPricing(input_per_million=0.0, output_per_million=0.0, cache_read_per_million=0.0)
 
     active_catalog = catalog if catalog is not None else get_modelsdev_catalog(allow_network=allow_network)
     if not isinstance(active_catalog, dict):

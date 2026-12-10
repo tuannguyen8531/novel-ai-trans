@@ -135,6 +135,23 @@ class ReportStore:
             saved["usage"] = merged_usage
         self.save(path, saved)
 
+    def prepare_usage(self, path: Path, usage: dict[str, Any] | None) -> dict[str, Any] | None:
+        """Build the report dict at *path* with *usage* merged in, without writing to disk."""
+        if not usage:
+            return None
+        report = self.load(path)
+        merged_usage = _merge_usage_dicts(report.get("usage"), usage)
+        if merged_usage is None:
+            return None
+        report["usage"] = merged_usage
+        return report
+
+    def record_usage(self, path: Path, usage: dict[str, Any] | None) -> None:
+        """Merge *usage* into the report at *path* without altering other report fields."""
+        prepared = self.prepare_usage(path, usage)
+        if prepared is not None:
+            self.save(path, prepared)
+
     def load_chapter_usages(self, directory: Path) -> dict[int, UsageSummary]:
         """Load accumulated usage summaries keyed by chapter number from *directory*."""
         if not directory.is_dir():
@@ -159,11 +176,16 @@ class ReportStore:
         return usages
 
     def summarize_directory(self, directory: Path) -> UsageSummary | None:
-        """Sum usage across all chapter reports in *directory*."""
-        usages = self.load_chapter_usages(directory)
-        if not usages:
+        """Sum usage across all chapter reports and metadata localization in *directory*."""
+        summaries: list[UsageSummary] = list(self.load_chapter_usages(directory).values())
+        metadata_report = directory / "metadata.json"
+        if metadata_report.is_file():
+            metadata_usage = UsageSummary.from_dict(self.load(metadata_report).get("usage"))
+            if metadata_usage is not None and not metadata_usage.is_empty:
+                summaries.append(metadata_usage)
+        if not summaries:
             return None
-        merged = merge_usage_summaries(*usages.values())
+        merged = merge_usage_summaries(*summaries)
         return merged if not merged.is_empty else None
 
     def save_manual_check(

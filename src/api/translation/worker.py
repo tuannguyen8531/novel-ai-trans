@@ -145,6 +145,7 @@ def translation_worker_entry(
                     payload.request.target_language or payload.snapshot.target_language,
                     force=payload.force_metadata,
                     cancel_event=cast(threading.Event, cancel_event),
+                    report_root=payload.runtime_root / "reports",
                 )
             result = run_translation(
                 payload.request,

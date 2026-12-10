@@ -113,12 +113,7 @@ watch([filteredNumbers, displayTotalPages], () => {
 })
 
 function chapterUsageFor(number: number): UsageSummary | null {
-  return (
-    chapterUsages.value.get(`${props.targetLanguage}:${number}`)
-    ?? chapterUsages.value.get(`vi:${number}`)
-    ?? chapterUsages.value.get(`en:${number}`)
-    ?? null
-  )
+  return chapterUsages.value.get(`${props.targetLanguage}:${number}`) ?? null
 }
 
 function chapterCostText(number: number): string {

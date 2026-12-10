@@ -26,13 +26,14 @@ export function parseUsageSummary(raw: unknown): UsageSummary | null {
   }
 }
 
-export function formatUsd(costUsd: number | null | undefined): string {
+export function formatUsd(costUsd: number | null | undefined, unpricedCalls = 0): string {
   if (costUsd === null || costUsd === undefined || !Number.isFinite(costUsd)) return 'N/A'
-  if (costUsd === 0) return '$0.00'
-  if (costUsd < 0.0001) return `$${costUsd.toFixed(6)}`
-  if (costUsd < 0.01) return `$${costUsd.toFixed(4)}`
-  if (costUsd < 1) return `$${costUsd.toFixed(3)}`
-  return `$${costUsd.toFixed(2)}`
+  const prefix = unpricedCalls > 0 ? '~' : ''
+  if (costUsd === 0) return `${prefix}$0.00`
+  if (costUsd < 0.0001) return `${prefix}$${costUsd.toFixed(6)}`
+  if (costUsd < 0.01) return `${prefix}$${costUsd.toFixed(4)}`
+  if (costUsd < 1) return `${prefix}$${costUsd.toFixed(3)}`
+  return `${prefix}$${costUsd.toFixed(2)}`
 }
 
 export function formatVnd(
@@ -65,7 +66,7 @@ export function formatUsageChip(raw: unknown): string {
   const usage = parseUsageSummary(raw)
   if (!usage) return ''
   if (usage.cost_usd !== null) {
-    return formatUsd(usage.cost_usd)
+    return formatUsd(usage.cost_usd, usage.unpriced_calls)
   }
   return t('tokens_short', { count: formatCompactTokens(usage.total_tokens) })
 }
@@ -79,7 +80,7 @@ export function formatUsageCostWithVnd(
   if (usage.cost_usd === null) {
     return t('tokens_count', { count: usage.total_tokens.toLocaleString() })
   }
-  const usdText = formatUsd(usage.cost_usd)
+  const usdText = formatUsd(usage.cost_usd, usage.unpriced_calls)
   const vndText = formatVnd(usage.cost_usd, usdVndRate)
   return vndText ? `${usdText} - ${vndText}` : usdText
 }
@@ -105,10 +106,13 @@ export function formatUsageTooltip(
   const parts: string[] = []
   if (usage.cost_usd !== null) {
     const vndText = formatVnd(usage.cost_usd, usdVndRate)
-    const usdText = formatUsd(usage.cost_usd)
+    const usdText = formatUsd(usage.cost_usd, usage.unpriced_calls)
     parts.push(`${t('translation_cost')}: ${vndText ? `${usdText} (${vndText})` : usdText}`)
   } else {
     parts.push(`${t('translation_cost')}: ${t('pricing_unavailable')}`)
+  }
+  if (usage.unpriced_calls > 0) {
+    parts.push(t('unpriced_calls_count', { count: usage.unpriced_calls }))
   }
   parts.push(
     t('usage_tokens_breakdown', {
