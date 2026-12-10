@@ -77,6 +77,7 @@ class TranslationProfile:
 
     source_language: str
     genres: tuple[str, ...] = ()
+    title: str = ""
 
 
 # Re-export TranslationState and initial_state from the state module

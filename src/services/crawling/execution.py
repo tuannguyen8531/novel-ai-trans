@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Protocol
 
 from src.models import ChapterLink, ChapterResult, CrawlError, CrawlProgress, CrawlResult, NovelMetadata
+from src.services.chapters import strip_leading_novel_title
 from src.services.crawling.storage import CrawlStorage
 from src.services.http import FetchError
 
@@ -80,6 +81,7 @@ class CrawlExecutor:
                 path=str(chapter_path),
             )
             title, body, final_url = self.chapter_fetcher.chapter(chapter_link)
+            title = strip_leading_novel_title(title, metadata.title)
             self.storage.write_chapter(chapter_path, title, body)
             return ChapterResult(index=index, title=title, source_url=final_url, path=str(chapter_path))
 

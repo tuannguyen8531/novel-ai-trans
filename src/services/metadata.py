@@ -59,7 +59,9 @@ def _profile_from_metadata(metadata: dict[str, object]) -> TranslationProfile:
         genres = tuple(raw_genres)
     else:
         raise ValueError("Novel metadata field 'genres' must be a list of strings.")
-    return TranslationProfile(source_language=source_language, genres=genres)
+    raw_title = metadata.get("title")
+    title = raw_title.strip() if isinstance(raw_title, str) else ""
+    return TranslationProfile(source_language=source_language, genres=genres, title=title)
 
 
 def load_translation_profile(novel_name: str) -> TranslationProfile:

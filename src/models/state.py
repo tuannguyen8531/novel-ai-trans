@@ -17,6 +17,7 @@ class TranslationState(TypedDict):
     source_language: str  # "chinese" | "korean" | "japanese" | "" (auto-detect)
     target_language: str  # "vi" | "en"
     novel_name: str  # For glossary lookup
+    novel_title: str  # Source novel title from metadata, if known
     chapter_number: int  # Current chapter number
     genres: list[str]  # Selected source-specific genre rule profiles
     title_catalog: dict[int, str]  # Source headings used to confirm numbered title series
@@ -66,6 +67,7 @@ def initial_state(
     target_language: str = "vi",
     genres: list[str] | None = None,
     title_catalog: Mapping[int, str] | None = None,
+    novel_title: str = "",
 ) -> TranslationState:
     """Create a properly initialized TranslationState."""
     return TranslationState(
@@ -73,6 +75,7 @@ def initial_state(
         source_language=source_language,
         target_language=target_language,
         novel_name=novel_name,
+        novel_title=novel_title,
         chapter_number=chapter_number,
         genres=list(genres or []),
         title_catalog=dict(title_catalog or {}),
