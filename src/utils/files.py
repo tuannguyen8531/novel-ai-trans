@@ -138,7 +138,7 @@ def _temporary_file(path: Path) -> tuple[int, Path]:
 def write_text_atomic(path: Path, text: str) -> None:
     fd, temp_path = _temporary_file(path)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as target:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as target:
             target.write(text)
             target.flush()
             os.fsync(target.fileno())
