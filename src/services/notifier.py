@@ -64,6 +64,7 @@ def send_run_notification(
     detail: str,
     started_at: float,
     stats: str | None = None,
+    usage: str | None = None,
 ) -> bool:
     """Send the shared plain-text completion message used by background jobs."""
     notifier = get_notifier()
@@ -75,6 +76,8 @@ def send_run_notification(
     ]
     if stats:
         lines.append(f"Stats: {stats}")
+    if usage:
+        lines.append(f"Usage: {notifier.escape(usage)}")
     lines.append(format_run_footer(started_at))
     return notifier.send("\n".join(lines))
 

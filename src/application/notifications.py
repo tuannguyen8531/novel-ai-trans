@@ -13,6 +13,7 @@ def send_run_notification(
     detail: str,
     started_at: float,
     stats: str | None = None,
+    usage: str | None = None,
 ) -> None:
     _send_run_notification(
         status=status,
@@ -21,6 +22,7 @@ def send_run_notification(
         detail=detail,
         started_at=started_at,
         stats=stats,
+        usage=usage,
     )
 
 

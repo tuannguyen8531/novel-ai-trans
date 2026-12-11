@@ -163,6 +163,41 @@ class TelegramNotifierTest(unittest.TestCase):
             "Runtime: 1s"
         )
 
+    def test_background_job_notification_renders_usage_on_separate_line(self) -> None:
+        notifier = unittest.mock.Mock()
+        notifier.escape.side_effect = lambda text: text
+        notifier.send.return_value = True
+        with (
+            patch.object(notifier_module, "get_notifier", return_value=notifier),
+            patch.object(
+                notifier_module,
+                "format_run_footer",
+                return_value="Start: now\nFinish: now\nRuntime: 1s",
+            ),
+        ):
+            sent = send_run_notification(
+                status="Success",
+                task="Translate",
+                novel="demo",
+                detail="Translation finished.",
+                stats="Translated 2/2 · Failed 0/2",
+                usage="12,450 tokens ($0.0054)",
+                started_at=0,
+            )
+
+        self.assertTrue(sent)
+        notifier.send.assert_called_once_with(
+            "Status: ✔️\n"
+            "Task: Translate\n"
+            "Novel: demo\n"
+            "Detail: Translation finished.\n"
+            "Stats: Translated 2/2 · Failed 0/2\n"
+            "Usage: 12,450 tokens ($0.0054)\n"
+            "Start: now\n"
+            "Finish: now\n"
+            "Runtime: 1s"
+        )
+
 
 class GetNotifierTest(unittest.TestCase):
     def setUp(self) -> None:

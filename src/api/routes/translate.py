@@ -126,14 +126,13 @@ async def post_translate(
             detail = "Translation finished."
         stats = f"Translated {result.success}/{result.total} · Failed {result.failed}/{result.total}"
         usage_line = format_usage_line(total_usage)
-        if usage_line:
-            stats = f"{stats} · {usage_line}"
         send_run_notification(
             status=status,
             task="Translate",
             novel=result.novel,
             detail=detail,
             stats=stats,
+            usage=usage_line or None,
             started_at=result.started_at,
         )
         if result.cancelled:

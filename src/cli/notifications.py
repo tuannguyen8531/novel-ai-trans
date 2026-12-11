@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from src.application.pricing import format_usage_line
 from src.application.translation.models import TranslationResult
 from src.services.notifier import format_run_footer, format_status, get_notifier
 
@@ -74,6 +75,9 @@ def notify_translation_result(result: TranslationResult, *, started_at: float | 
             "Detail: Translation finished.\n"
             f"Stats: Translated {result.success}/{result.total} · Failed {result.failed}/{result.total}"
         )
+    usage_line = format_usage_line(result.usage)
+    if usage_line:
+        message += f"\nUsage: {notifier.escape(usage_line)}"
     notifier.send(message + "\n" + format_run_footer(started))
 
 
