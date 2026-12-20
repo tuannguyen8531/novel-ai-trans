@@ -47,3 +47,22 @@ def test_remote_provider_requires_api_key(provider, field) -> None:
 
     with pytest.raises(ApplicationValidationError, match="API key is not configured"):
         validate_provider(config)
+
+
+def test_ollama_provider_validation_supports_local_and_cloud_key() -> None:
+    validate_provider(
+        Config(llm_provider="ollama", ollama_mode="local", ollama_base_url="http://localhost:11434", ollama_api_key="")
+    )
+    validate_provider(
+        Config(llm_provider="ollama", ollama_mode="cloud", ollama_base_url="https://ollama.com", ollama_api_key="ollama-key")
+    )
+
+    with pytest.raises(ApplicationValidationError, match="Ollama API key is not configured"):
+        validate_provider(
+            Config(llm_provider="ollama", ollama_mode="cloud", ollama_base_url="https://ollama.com", ollama_api_key="")
+        )
+
+    with pytest.raises(ApplicationValidationError, match="Ollama API key is not configured"):
+        validate_provider(
+            Config(llm_provider="ollama", ollama_mode="cloud", ollama_base_url="https://ollama.example.com", ollama_api_key="")
+        )

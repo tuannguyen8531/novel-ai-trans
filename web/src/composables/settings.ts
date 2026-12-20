@@ -87,8 +87,8 @@ export const useSettingsStore = defineStore('settings', () => {
     return (await api.listProviders()).providers
   }
 
-  async function ollamaAccount(): Promise<OllamaAccount> {
-    return api.getOllamaAccount()
+  async function ollamaAccount(baseUrl?: string, mode?: 'local' | 'cloud'): Promise<OllamaAccount> {
+    return api.getOllamaAccount(baseUrl, mode)
   }
 
   async function checkProvider(

@@ -15,7 +15,7 @@ from src.services.llm.base import JOB_LOGGER_NAME, BaseProvider
 from src.services.llm.cancellation import GenerationCancelledError, cancellation_scope
 from src.services.llm.fallback import FallbackProvider
 from src.services.llm.gemini import GeminiProvider
-from src.services.llm.ollama import OllamaProvider
+from src.services.llm.ollama import OllamaProvider, normalize_ollama_base_url
 from src.services.llm.openrouter import OpenRouterProvider
 
 
@@ -158,6 +158,89 @@ class TestLLMService:
         assert "format" not in payload
         assert "think" not in payload
         assert payload["options"]["temperature"] == 0.3
+
+    @pytest.mark.parametrize(
+        ("raw_url", "expected"),
+        [
+            ("http://localhost:11434/", "http://localhost:11434"),
+            ("https://ollama.com", "https://ollama.com"),
+            ("https://ollama.com/api", "https://ollama.com"),
+            ("https://ollama.com/api/chat", "https://ollama.com"),
+            ("https://ollama.com/v1", "https://ollama.com"),
+        ],
+    )
+    def test_normalize_ollama_base_url(self, raw_url, expected):
+        assert normalize_ollama_base_url(raw_url) == expected
+
+    def test_ollama_cloud_api_key_sends_bearer_header_and_preserves_json_mode(self):
+        with config_scope(
+            Config(
+                llm_provider="ollama",
+                ollama_base_url="https://ollama.com/v1",
+                ollama_api_key="ollama-secret-key",
+                ollama_model="gemma4:31b",
+                max_retries=0,
+            )
+        ):
+            provider = OllamaProvider()
+            mock_response = MagicMock()
+            mock_response.is_success = True
+            mock_response.status_code = 200
+            mock_response.json.return_value = {"message": {"content": '{"terms": {}}'}}
+            with (
+                patch("src.services.llm.base.httpx.Client") as mock_client,
+                patch("src.services.llm.base.log_api_request_sent", return_value="test-call-id"),
+                patch("src.services.llm.base.log_api_request_received"),
+            ):
+                mock_client.return_value.post.return_value = mock_response
+                assert provider.generate("system", "user", "learn") == '{"terms": {}}'
+                call_args = mock_client.return_value.post.call_args
+                assert call_args.args[0] == "https://ollama.com/api/chat"
+                assert call_args.kwargs["headers"] == {"Authorization": "Bearer ollama-secret-key"}
+                assert call_args.kwargs["json"]["format"] == "json"
+                assert call_args.kwargs["json"]["think"] is False
+
+    def test_ollama_cloud_host_without_api_key_raises_value_error(self):
+        with (
+            config_scope(
+                Config(
+                    llm_provider="ollama",
+                    ollama_mode="cloud",
+                    ollama_base_url="https://ollama.com",
+                    ollama_api_key="",
+                    max_retries=0,
+                )
+            ),
+            pytest.raises(ValueError, match="OLLAMA_API_KEY is not set"),
+        ):
+            OllamaProvider().generate("system", "user", "translate")
+
+    def test_ollama_local_mode_ignores_saved_cloud_api_key(self):
+        with config_scope(
+            Config(
+                llm_provider="ollama",
+                ollama_mode="local",
+                ollama_base_url="http://localhost:11434",
+                ollama_api_key="saved-cloud-key",
+                ollama_model="qwen3:8b",
+                max_retries=0,
+            )
+        ):
+            provider = OllamaProvider()
+            mock_response = MagicMock()
+            mock_response.is_success = True
+            mock_response.status_code = 200
+            mock_response.json.return_value = {"message": {"content": "translated"}}
+            with (
+                patch("src.services.llm.base.httpx.Client") as mock_client,
+                patch("src.services.llm.base.log_api_request_sent", return_value="test-call-id"),
+                patch("src.services.llm.base.log_api_request_received"),
+            ):
+                mock_client.return_value.post.return_value = mock_response
+                assert provider.generate("system", "user", "translate") == "translated"
+                call_args = mock_client.return_value.post.call_args
+                assert call_args.args[0] == "http://localhost:11434/api/chat"
+                assert "headers" not in call_args.kwargs
 
     def test_gemini_generate(self):
         with patch("src.services.llm.factory.config") as mock_config:

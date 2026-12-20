@@ -14,15 +14,27 @@ from src.api.schemas import (
 )
 from src.application import config as app_config
 from src.services.llm.base import response_error_message
+from src.services.llm.ollama import (
+    can_reuse_ollama_key,
+    is_ollama_cloud_host,
+    is_ollama_cloud_mode,
+    is_secure_ollama_url,
+    ollama_api_url,
+    ollama_auth_headers,
+)
 from src.services.llm.openai import openai_chat_url, openai_models_url
 
 
 def list_providers() -> ProvidersResponse:
     config = app_config.get_config()
+    ollama_cloud = is_ollama_cloud_mode(config.ollama_mode, config.ollama_base_url)
+    ollama_configured = bool(config.ollama_base_url.strip()) and (
+        bool(config.ollama_api_key.strip()) and is_secure_ollama_url(config.ollama_base_url) if ollama_cloud else True
+    )
     providers = [
         ProviderInfo(
             name="ollama",
-            configured=True,
+            configured=ollama_configured,
             default_model=config.ollama_model,
         ),
         ProviderInfo(
@@ -44,22 +56,53 @@ def list_providers() -> ProvidersResponse:
     return ProvidersResponse(providers=providers, default_provider=config.llm_provider)
 
 
-def get_ollama_account() -> OllamaAccountResponse:
-    """Return the account authenticated by the configured Ollama daemon."""
+def _extract_ollama_username(payload: object) -> str:
+    if not isinstance(payload, dict):
+        return ""
+    for key in ("name", "Name", "email", "Email"):
+        value = payload.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return ""
+
+
+def get_ollama_account(
+    *,
+    ollama_base_url: str | None = None,
+    ollama_mode: str | None = None,
+) -> OllamaAccountResponse:
+    """Return the account authenticated by the configured Ollama daemon or API key."""
     config = app_config.get_config()
-    try:
-        response = httpx.post(
-            f"{config.ollama_base_url.rstrip('/')}/api/me",
-            timeout=5.0,
+    base_url = (ollama_base_url if ollama_base_url is not None else config.ollama_base_url).strip()
+    if not base_url:
+        return OllamaAccountResponse(
+            signed_in=False,
+            detail="Ollama base URL is not configured",
         )
-        if response.status_code == 401:
+    mode = ollama_mode if ollama_mode is not None else config.ollama_mode
+    cloud_mode = is_ollama_cloud_mode(mode, base_url)
+    can_reuse_saved_key = can_reuse_ollama_key(base_url, config.ollama_base_url, config.ollama_mode)
+    if cloud_mode and not can_reuse_saved_key:
+        return OllamaAccountResponse(
+            signed_in=False,
+            detail="Use the configured HTTPS host to reuse the saved Ollama API key.",
+        )
+    headers = ollama_auth_headers(config.ollama_api_key, base_url) if cloud_mode else {}
+    if cloud_mode and not headers:
+        return OllamaAccountResponse(
+            signed_in=False,
+            detail="Ollama API key is not configured",
+        )
+    try:
+        me_url = ollama_api_url(base_url, "me")
+        response = httpx.post(me_url, headers=headers, timeout=10.0) if headers else httpx.post(me_url, timeout=5.0)
+        if response.status_code in {401, 403}:
             return OllamaAccountResponse(
                 signed_in=False,
-                detail="Not signed in",
+                detail="Invalid API key" if headers else "Not signed in",
             )
         response.raise_for_status()
-        payload = response.json()
-        username = str(payload.get("name", "")).strip() if isinstance(payload, dict) else ""
+        username = _extract_ollama_username(response.json())
         if not username:
             return OllamaAccountResponse(
                 signed_in=False,
@@ -88,10 +131,15 @@ def list_provider_models(provider: str) -> ProviderModelsResponse:
     provider = provider.lower().strip()
     try:
         if provider == "ollama":
-            response = httpx.get(
-                f"{config.ollama_base_url.rstrip('/')}/api/tags",
-                timeout=5.0,
-            )
+            base_url = config.ollama_base_url.strip()
+            if not base_url:
+                return ProviderModelsResponse(provider="ollama", models=[])
+            cloud_mode = is_ollama_cloud_mode(config.ollama_mode, base_url)
+            headers = ollama_auth_headers(config.ollama_api_key, base_url) if cloud_mode else {}
+            if cloud_mode and not headers:
+                return ProviderModelsResponse(provider="ollama", models=[])
+            tags_url = ollama_api_url(base_url, "tags")
+            response = httpx.get(tags_url, headers=headers, timeout=10.0) if headers else httpx.get(tags_url, timeout=5.0)
             response.raise_for_status()
             payload = response.json()
             return ProviderModelsResponse(
@@ -159,7 +207,9 @@ def list_provider_models(provider: str) -> ProviderModelsResponse:
 def check_provider_runtime(
     provider: str,
     *,
+    ollama_mode: str | None = None,
     ollama_base_url: str | None = None,
+    ollama_api_key: str | None = None,
     gemini_api_key: str | None = None,
     openrouter_api_key: str | None = None,
     openai_base_url: str | None = None,
@@ -170,20 +220,51 @@ def check_provider_runtime(
     config = app_config.get_config()
     provider = provider.lower().strip()
     if provider == "ollama":
-        base_url = (ollama_base_url or config.ollama_base_url).rstrip("/")
+        base_url = (ollama_base_url if ollama_base_url is not None else config.ollama_base_url).strip()
+        if not base_url:
+            raise ExternalServiceError("Ollama base URL is not configured.")
+        mode = ollama_mode if ollama_mode is not None else config.ollama_mode
+        cloud_mode = is_ollama_cloud_mode(mode, base_url)
+        explicit_api_key = ollama_api_key.strip() if ollama_api_key is not None else ""
+        if cloud_mode:
+            if explicit_api_key:
+                if not is_secure_ollama_url(base_url):
+                    raise ExternalServiceError("Ollama Cloud requires HTTPS.")
+                api_key = explicit_api_key
+            elif config.ollama_api_key.strip():
+                if not can_reuse_ollama_key(base_url, config.ollama_base_url, config.ollama_mode):
+                    raise ExternalServiceError("Enter an Ollama API key to test a different or non-HTTPS host.")
+                api_key = config.ollama_api_key.strip()
+            else:
+                raise ExternalServiceError("Ollama API key is not configured.")
+        else:
+            api_key = ""
+        headers = ollama_auth_headers(api_key, base_url)
+        me_url = ollama_api_url(base_url, "me")
         try:
-            response = httpx.post(f"{base_url}/api/me", timeout=5.0)
-            if response.status_code == 401:
+            response = httpx.post(me_url, headers=headers, timeout=10.0) if headers else httpx.post(me_url, timeout=5.0)
+            if response.status_code in {401, 403}:
+                if headers:
+                    raise ExternalServiceError("Ollama API key is invalid.")
                 raise ExternalServiceError("Ollama is not signed in.")
+            if headers and response.status_code in {404, 405} and not is_ollama_cloud_host(base_url):
+                tags_response = httpx.get(ollama_api_url(base_url, "tags"), headers=headers, timeout=10.0)
+                tags_response.raise_for_status()
+                return ProviderCheckResponse(provider=provider, ok=True)
             response.raise_for_status()
-            payload = response.json()
-            username = str(payload.get("name", "")).strip() if isinstance(payload, dict) else ""
+            username = _extract_ollama_username(response.json())
             if not username:
                 raise ExternalServiceError("Ollama did not return an account name.")
         except ExternalServiceError:
             raise
+        except httpx.HTTPStatusError as error:
+            detail = response_error_message(error.response)
+            if api_key:
+                detail = detail.replace(api_key, "[redacted]")
+            raise ExternalServiceError(f"Ollama check failed (HTTP {error.response.status_code}): {detail}") from error
         except (httpx.HTTPError, OSError, ValueError) as error:
-            raise ExternalServiceError(f"Ollama is unreachable: {error}") from error
+            prefix = "Ollama check failed" if headers else "Ollama is unreachable"
+            raise ExternalServiceError(f"{prefix}: {error}") from error
         return ProviderCheckResponse(provider=provider, ok=True)
     if provider == "gemini":
         api_key = gemini_api_key or config.gemini_api_key

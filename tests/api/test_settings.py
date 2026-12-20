@@ -5,16 +5,22 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from src.api.auth import Principal
 from src.api.routes.system import persist_provider_settings
 from src.api.schemas import ProviderSettingsPatch
 from src.api.services.settings import config_to_settings_dict, persist_config_to_settings
 from src.application import config as app_config
+from src.application.errors import ApplicationValidationError
 from src.config import Config
 
 
 def test_settings_dict_excludes_secrets():
-    values = config_to_settings_dict(Config(gemini_api_key="secret", openai_api_key="sk-secret", telegram_bot_token="token"))
+    values = config_to_settings_dict(
+        Config(ollama_api_key="ollama-secret", gemini_api_key="secret", openai_api_key="sk-secret", telegram_bot_token="token")
+    )
+    assert "ollama_api_key" not in values
     assert "gemini_api_key" not in values
     assert "openai_api_key" not in values
     assert "telegram_bot_token" not in values
@@ -74,5 +80,56 @@ def test_provider_persistence_keeps_openai_secret_out_of_json_and_preserves_blan
         payload.openai_api_key = ""
         persist_provider_settings(payload, principal)
         assert app_config.get_config().openai_api_key == "sk-secret"
+    finally:
+        app_config.set_default(original)
+
+
+def test_provider_persistence_handles_ollama_mode_and_preserves_api_key(tmp_path, monkeypatch):
+    settings_path = tmp_path / "settings.json"
+    env_path = tmp_path / ".env"
+    monkeypatch.setattr("src.api.routes.system.DEFAULT_SETTINGS_PATH", settings_path)
+    monkeypatch.setattr("src.api.routes.system.DEFAULT_ENV_PATH", env_path)
+    original = app_config.get_config()
+    app_config.set_default(Config())
+    try:
+        principal = Principal(authenticated=True, source="local")
+        payload = ProviderSettingsPatch(
+            llm_provider="ollama",
+            fallback_provider="",
+            ollama_mode="cloud",
+            ollama_base_url="https://ollama.com",
+            ollama_model="gemma4:31b",
+            ollama_api_key="ollama-secret",
+            gemini_model="gemini-2.5-flash",
+            openrouter_model="qwen/qwen3-8b",
+        )
+        persist_provider_settings(payload, principal)
+        assert app_config.get_config().ollama_mode == "cloud"
+        assert app_config.get_config().ollama_api_key == "ollama-secret"
+        assert json.loads(settings_path.read_text())["ollama_mode"] == "cloud"
+        assert "ollama-secret" not in settings_path.read_text()
+        assert "OLLAMA_API_KEY=ollama-secret" in env_path.read_text()
+
+        payload.ollama_base_url = "https://proxy.example.com"
+        payload.ollama_api_key = " "
+        with pytest.raises(ApplicationValidationError, match="new cloud URL"):
+            persist_provider_settings(payload, principal)
+        assert app_config.get_config().ollama_base_url == "https://ollama.com"
+        assert json.loads(settings_path.read_text())["ollama_base_url"] == "https://ollama.com"
+        payload.ollama_base_url = "http://proxy.example.com"
+        payload.ollama_api_key = "replacement"
+        with pytest.raises(ApplicationValidationError, match="HTTPS"):
+            persist_provider_settings(payload, principal)
+        assert "replacement" not in env_path.read_text()
+
+        # Switching back to local persists ollama_mode="local" while preserving OLLAMA_API_KEY in memory and .env.
+        payload.ollama_mode = "local"
+        payload.ollama_base_url = "http://localhost:11434"
+        payload.ollama_api_key = ""
+        persist_provider_settings(payload, principal)
+        assert app_config.get_config().ollama_mode == "local"
+        assert app_config.get_config().ollama_api_key == "ollama-secret"
+        assert json.loads(settings_path.read_text())["ollama_mode"] == "local"
+        assert "OLLAMA_API_KEY=ollama-secret" in env_path.read_text()
     finally:
         app_config.set_default(original)

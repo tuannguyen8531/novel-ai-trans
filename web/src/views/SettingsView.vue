@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import {
   SlidersHorizontal,
   Cpu,
@@ -10,7 +10,8 @@ import {
   Server
 } from '@lucide/vue'
 import { useSettingsStore } from '@/composables/settings'
-import type { OllamaAccount, ProviderInfo, SettingsPatch } from '@/api/types'
+import { useOllamaAccount } from '@/composables/ollama'
+import type { ProviderInfo, SettingsPatch } from '@/api/types'
 import ProviderModelField from '@/components/ProviderModelField.vue'
 import CustomSelect from '@/components/common/CustomSelect.vue'
 import { t } from '@/i18n'
@@ -26,8 +27,18 @@ const telegramPersisting = ref(false)
 const providerPersistResult = ref<{ path: string; changed_keys: string[] } | null>(null)
 const providerPersisting = ref(false)
 const providerRefreshKey = ref(0)
-const ollamaAccount = ref<OllamaAccount | null>(null)
-const ollamaAccountLoading = ref(false)
+let ollamaAccountRefreshTimer: ReturnType<typeof setTimeout> | null = null
+
+function cancelOllamaAccountRefreshTimer() {
+  if (ollamaAccountRefreshTimer !== null) {
+    clearTimeout(ollamaAccountRefreshTimer)
+    ollamaAccountRefreshTimer = null
+  }
+}
+
+onUnmounted(() => {
+  cancelOllamaAccountRefreshTimer()
+})
 
 const telegramForm = reactive({
   telegram_enabled: false,
@@ -37,12 +48,33 @@ const telegramForm = reactive({
   telegram_timeout_seconds: 10
 })
 
+function isOllamaCloudHost(url: string): boolean {
+  try {
+    const host = new URL(url.trim()).hostname.toLowerCase()
+    return host === 'ollama.com' || host.endsWith('.ollama.com')
+  } catch {
+    return false
+  }
+}
+
+function isLoopbackUrl(url: string): boolean {
+  try {
+    const host = new URL(url.trim()).hostname.toLowerCase()
+    return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]'
+  } catch {
+    return false
+  }
+}
+
+const settingsLoaded = ref(Boolean(settings.settings))
+const ollamaKeyInput = ref('')
 const geminiKeyInput = ref('')
 const openrouterKeyInput = ref('')
 const openaiKeyInput = ref('')
 const providerForm = reactive({
   llm_provider: 'ollama' as 'ollama' | 'gemini' | 'openrouter' | 'openai',
   fallback_provider: '' as '' | 'ollama' | 'gemini' | 'openrouter' | 'openai',
+  ollama_mode: (settings.settings?.ollama_mode ?? 'local') as 'local' | 'cloud',
   ollama_base_url: 'http://localhost:11434',
   ollama_model: '',
   gemini_model: '',
@@ -50,6 +82,17 @@ const providerForm = reactive({
   openai_base_url: 'https://api.openai.com/v1',
   openai_model: ''
 })
+
+const {
+  account: ollamaAccount,
+  loading: ollamaAccountLoading,
+  refresh: loadOllamaAccount
+} = useOllamaAccount(providerForm, settings.ollamaAccount)
+let ollamaCheckVersion = 0
+watch([() => providerForm.ollama_base_url, () => providerForm.ollama_mode, ollamaKeyInput], () => {
+  ++ollamaCheckVersion
+  clearProviderCheck('ollama')
+}, { flush: 'sync' })
 
 const ALL_PROVIDER_NAMES = ['ollama', 'gemini', 'openrouter', 'openai'] as const
 
@@ -96,6 +139,7 @@ onMounted(async () => {
     telegramForm.telegram_timeout_seconds = settings.settings.telegram_timeout_seconds
     providerForm.llm_provider = settings.settings.llm_provider as typeof providerForm.llm_provider
     providerForm.fallback_provider = settings.settings.fallback_provider as typeof providerForm.fallback_provider
+    providerForm.ollama_mode = settings.settings.ollama_mode
     providerForm.ollama_base_url = settings.settings.ollama_base_url
     providerForm.ollama_model = settings.settings.ollama_model
     providerForm.gemini_model = settings.settings.gemini_model
@@ -103,8 +147,11 @@ onMounted(async () => {
     providerForm.openai_base_url = settings.settings.openai_base_url
     providerForm.openai_model = settings.settings.openai_model
   }
+  settingsLoaded.value = true
   providers.value = await settings.listProviders()
-  await refreshOllamaAccount()
+  if (providerForm.ollama_mode === 'local') {
+    await refreshOllamaAccount()
+  }
 })
 
 watch(
@@ -133,7 +180,30 @@ function clearProviderCheck(provider: string) {
   checkResults.value = next
 }
 
-watch(() => providerForm.ollama_base_url, () => clearProviderCheck('ollama'))
+watch(() => providerForm.ollama_base_url, (value) => {
+  ollamaKeyInput.value = ''
+  cancelOllamaAccountRefreshTimer()
+  if (isOllamaCloudHost(value)) {
+    providerForm.ollama_mode = 'cloud'
+  } else if (providerForm.ollama_mode === 'local') {
+    if (settingsLoaded.value) {
+      const trimmed = value.trim()
+      try {
+        const parsed = new URL(trimmed)
+        if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+          ollamaAccountRefreshTimer = setTimeout(() => {
+            ollamaAccountRefreshTimer = null
+            if (providerForm.ollama_mode === 'local' && providerForm.ollama_base_url.trim() === trimmed) {
+              void refreshOllamaAccount()
+            }
+          }, 500)
+        }
+      } catch {
+        // Wait until user finishes typing a valid URL.
+      }
+    }
+  }
+})
 watch(geminiKeyInput, () => clearProviderCheck('gemini'))
 watch(openrouterKeyInput, () => clearProviderCheck('openrouter'))
 watch(() => providerForm.openai_base_url, () => clearProviderCheck('openai'))
@@ -156,10 +226,41 @@ function getProviderStatusText(provider: string): string {
   return providerConfigured(provider) ? t('configured') : t('missing_key')
 }
 
+const hasOllamaApiKey = computed(
+  () => Boolean(ollamaKeyInput.value.trim()) || Boolean(settings.settings?.ollama_api_key_configured)
+)
+
+const ollamaApiKeyMode = computed(() => providerForm.ollama_mode === 'cloud')
+
+function setOllamaMode(mode: 'local' | 'cloud') {
+  if (providerForm.ollama_mode === mode) return
+  providerForm.ollama_mode = mode
+  if (mode === 'cloud') {
+    if (!providerForm.ollama_base_url.trim() || isLoopbackUrl(providerForm.ollama_base_url)) {
+      providerForm.ollama_base_url = 'https://ollama.com'
+    }
+  } else {
+    if (!providerForm.ollama_base_url.trim() || isOllamaCloudHost(providerForm.ollama_base_url)) {
+      providerForm.ollama_base_url = 'http://localhost:11434'
+    }
+    void refreshOllamaAccount()
+  }
+  clearProviderCheck('ollama')
+}
+
 function getOllamaStatusClass(): string {
   const result = checkResults.value.ollama
   if (result) {
     return result.ok ? 'ok' : 'danger'
+  }
+  if (!settingsLoaded.value) {
+    return ''
+  }
+  if (ollamaApiKeyMode.value) {
+    return hasOllamaApiKey.value ? 'ok' : 'danger'
+  }
+  if (ollamaAccountLoading.value) {
+    return ''
   }
   return ollamaAccount.value?.signed_in ? 'ok' : 'danger'
 }
@@ -169,8 +270,14 @@ function getOllamaStatusText(): string {
   if (result) {
     return result.ok ? t('check_ok') : t('check_failed')
   }
+  if (!settingsLoaded.value) {
+    return t('checking')
+  }
+  if (ollamaApiKeyMode.value) {
+    return hasOllamaApiKey.value ? t('configured') : t('missing_key')
+  }
   if (ollamaAccountLoading.value) {
-    return t('checking_account')
+    return t('checking')
   }
   return ollamaAccount.value?.signed_in ? t('signed_in') : t('not_signed_in')
 }
@@ -189,36 +296,31 @@ function getOllamaAccountText(): string {
 }
 
 async function refreshOllamaAccount() {
-  ollamaAccountLoading.value = true
-  try {
-    ollamaAccount.value = await settings.ollamaAccount()
-  } catch (err) {
-    ollamaAccount.value = {
-      signed_in: false,
-      username: null,
-      detail: (err as Error).message
-    }
-  } finally {
-    ollamaAccountLoading.value = false
-  }
+  cancelOllamaAccountRefreshTimer()
+  await loadOllamaAccount()
 }
 
 async function runProviderCheck(provider: string) {
+  const version = ollamaCheckVersion
+  const stale = () => provider === 'ollama' && version !== ollamaCheckVersion
   clearProviderCheck(provider)
   checkingProviders.value = { ...checkingProviders.value, [provider]: true }
   try {
     const res = await settings.checkProvider(provider, {
+      ollama_mode: providerForm.ollama_mode,
       ollama_base_url: providerForm.ollama_base_url,
+      ollama_api_key: ollamaApiKeyMode.value ? (ollamaKeyInput.value.trim() || undefined) : undefined,
       gemini_api_key: geminiKeyInput.value.trim() || undefined,
       openrouter_api_key: openrouterKeyInput.value.trim() || undefined,
       openai_base_url: providerForm.openai_base_url.trim() || undefined,
       openai_api_key: openaiKeyInput.value.trim() || undefined,
       openai_model: providerForm.openai_model.trim() || undefined
     })
-    if (provider === 'ollama') {
+    if (stale()) return
+    if (provider === 'ollama' && !ollamaApiKeyMode.value) {
       if (res.ok) {
         await refreshOllamaAccount()
-      } else if (res.detail?.toLowerCase().includes('not_signed_in')) {
+      } else if (res.detail?.toLowerCase().includes('not signed in')) {
         ollamaAccount.value = {
           signed_in: false,
           username: null,
@@ -232,11 +334,13 @@ async function runProviderCheck(provider: string) {
         }
       }
     }
+    if (stale()) return
     checkResults.value = {
       ...checkResults.value,
       [provider]: { ok: res.ok, detail: res.detail }
     }
   } catch (err) {
+    if (stale()) return
     checkResults.value = {
       ...checkResults.value,
       [provider]: { ok: false, detail: (err as Error).message }
@@ -252,17 +356,22 @@ async function saveProviderSettings() {
   try {
     providerPersistResult.value = await settings.persistProviders({
       ...providerForm,
+      ollama_api_key: ollamaApiKeyMode.value ? (ollamaKeyInput.value.trim() || undefined) : undefined,
       gemini_api_key: geminiKeyInput.value.trim() || undefined,
       openrouter_api_key: openrouterKeyInput.value.trim() || undefined,
       openai_api_key: openaiKeyInput.value.trim() || undefined
     })
     if (providerPersistResult.value) {
+      ollamaKeyInput.value = ''
       geminiKeyInput.value = ''
       openrouterKeyInput.value = ''
       openaiKeyInput.value = ''
       providers.value = await settings.listProviders()
       checkResults.value = {}
       providerRefreshKey.value += 1
+      if (!ollamaApiKeyMode.value) {
+        await refreshOllamaAccount()
+      }
     }
   } finally {
     providerPersisting.value = false
@@ -378,7 +487,27 @@ async function saveTelegramSettings() {
           <div class="provider-title-group">
             <Server :size="20" class="provider-icon" />
             <div>
-              <h3 class="provider-title">{{ $t("ollama_local_cloud") }}</h3>
+              <div class="provider-title-row">
+                <h3 class="provider-title">{{ $t("ollama") }}</h3>
+                <div class="mode-toggle" role="group" :aria-label="$t('mode')">
+                  <button
+                    type="button"
+                    class="mode-toggle-btn"
+                    :class="{ active: providerForm.ollama_mode === 'local' }"
+                    @click="setOllamaMode('local')"
+                  >
+                    {{ $t("ollama_preset_local") }}
+                  </button>
+                  <button
+                    type="button"
+                    class="mode-toggle-btn"
+                    :class="{ active: providerForm.ollama_mode === 'cloud' }"
+                    @click="setOllamaMode('cloud')"
+                  >
+                    {{ $t("ollama_preset_cloud") }}
+                  </button>
+                </div>
+              </div>
               <p class="provider-desc">{{ $t("ollama_connection_description") }}</p>
             </div>
           </div>
@@ -394,7 +523,7 @@ async function saveTelegramSettings() {
               @click="runProviderCheck('ollama')"
             >
               <RotateCw :size="13" :class="{ 'spinning': checkingProviders['ollama'] }" />
-              <span>{{ checkingProviders['ollama'] ? $t('testing') : $t('test_connection') }}</span>
+              <span>{{ checkingProviders['ollama'] ? $t('testing') : (ollamaApiKeyMode ? $t('test_key') : $t('test_connection')) }}</span>
             </button>
           </div>
         </div>
@@ -407,14 +536,31 @@ async function saveTelegramSettings() {
           <div class="grid-2-cols">
             <div>
               <label>{{ $t("api_base_url") }}</label>
-              <input v-model="providerForm.ollama_base_url" />
+              <input
+                v-model="providerForm.ollama_base_url"
+                type="text"
+                autocomplete="off"
+                :placeholder="ollamaApiKeyMode ? 'https://ollama.com' : 'http://localhost:11434'"
+              />
             </div>
-            <div>
+
+            <div v-if="ollamaApiKeyMode">
+              <label>{{ $t("api_key") }}</label>
+              <input
+                v-model="ollamaKeyInput"
+                type="password"
+                autocomplete="off"
+                :placeholder="$t('ollama_key_placeholder')"
+              />
+            </div>
+
+            <div v-else>
               <label>{{ $t("cloud_account") }}</label>
-              <input disabled :value="getOllamaAccountText()" />
-              <p v-if="!ollamaAccountLoading && ollamaAccount?.detail && ollamaAccount.detail !== 'Not signed in'" class="muted account-hint">
-                {{ ollamaAccount.detail }}
-              </p>
+              <input
+                disabled
+                :value="getOllamaAccountText()"
+                :title="ollamaAccount?.detail || undefined"
+              />
             </div>
           </div>
 
@@ -915,6 +1061,15 @@ async function saveTelegramSettings() {
   display: flex;
   align-items: flex-start;
   gap: 0.85rem;
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+.provider-title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-wrap: wrap;
 }
 
 .provider-icon {
@@ -940,6 +1095,8 @@ async function saveTelegramSettings() {
   display: flex;
   align-items: center;
   gap: 0.65rem;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .btn-check {
@@ -970,9 +1127,39 @@ async function saveTelegramSettings() {
   border-top: 1px solid var(--border-subtle);
 }
 
-.account-hint {
-  font-size: 0.75rem;
-  margin-top: 0.25rem;
+.mode-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  padding: 0.2rem;
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-base);
+  border-radius: var(--radius-md);
+}
+
+.mode-toggle-btn {
+  padding: 0.22rem 0.65rem;
+  border-radius: var(--radius-sm);
+  font-size: 0.76rem;
+  font-weight: 600;
+  background: transparent;
+  color: var(--fg-secondary);
+  border: 1px solid transparent;
+  cursor: pointer;
+  box-shadow: none;
+  transition: all var(--transition-fast);
+}
+
+.mode-toggle-btn:hover {
+  color: var(--fg-primary);
+  transform: none;
+}
+
+.mode-toggle-btn.active {
+  background: var(--bg-surface);
+  color: var(--accent);
+  border-color: var(--border-base);
+  box-shadow: var(--shadow-subtle);
 }
 
 .save-bar {

@@ -140,7 +140,13 @@ export const api = {
       }
     ),
   listProviders: () => request<ProvidersResponse>('/api/providers'),
-  getOllamaAccount: () => request<OllamaAccount>('/api/providers/ollama/account'),
+  getOllamaAccount: (baseUrl?: string, mode?: 'local' | 'cloud') => {
+    const params = new URLSearchParams()
+    if (baseUrl?.trim()) params.set('base_url', baseUrl.trim())
+    if (mode) params.set('mode', mode)
+    const query = params.toString()
+    return request<OllamaAccount>(`/api/providers/ollama/account${query ? `?${query}` : ''}`)
+  },
   listProviderModels: (provider: string) =>
     request<{ provider: string; models: string[] }>(
       `/api/providers/${encodeURIComponent(provider)}/models`

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from pathlib import Path
+from typing import Literal
 
 from fastapi import APIRouter
 
@@ -79,7 +80,9 @@ def persist_settings(
             not in {
                 "llm_provider",
                 "fallback_provider",
+                "ollama_mode",
                 "ollama_base_url",
+                "ollama_api_key",
                 "ollama_model",
                 "gemini_api_key",
                 "gemini_model",
@@ -133,6 +136,8 @@ def persist_provider_settings(
 ) -> SettingsPersistResponse:
     """Update provider settings; keep API keys in ``.env``."""
     patch = payload.model_dump(exclude_none=True)
+    if not patch.get("ollama_api_key", "").strip():
+        patch.pop("ollama_api_key", None)
     if not patch.get("gemini_api_key"):
         patch.pop("gemini_api_key", None)
     if not patch.get("openrouter_api_key"):
@@ -147,6 +152,7 @@ def persist_provider_settings(
         field_names={
             "llm_provider",
             "fallback_provider",
+            "ollama_mode",
             "ollama_base_url",
             "ollama_model",
             "gemini_model",
@@ -158,7 +164,7 @@ def persist_provider_settings(
     secret_written = persist_config_to_env(
         config,
         DEFAULT_ENV_PATH,
-        field_names={"gemini_api_key", "openrouter_api_key", "openai_api_key"},
+        field_names={"ollama_api_key", "gemini_api_key", "openrouter_api_key", "openai_api_key"},
     )
     _logger.info("Persisted provider settings to %s and keys to %s", DEFAULT_SETTINGS_PATH, DEFAULT_ENV_PATH)
     return SettingsPersistResponse(
@@ -182,8 +188,12 @@ async def get_usd_vnd_exchange_rate(_: AuthenticatedPrincipal) -> ExchangeRateRe
 
 
 @router.get("/providers/ollama/account", response_model=OllamaAccountResponse)
-def get_ollama_account_status(_: AuthenticatedPrincipal) -> OllamaAccountResponse:
-    return get_ollama_account()
+def get_ollama_account_status(
+    _: AuthenticatedPrincipal,
+    base_url: str | None = None,
+    mode: Literal["local", "cloud"] | None = None,
+) -> OllamaAccountResponse:
+    return get_ollama_account(ollama_base_url=base_url, ollama_mode=mode)
 
 
 @router.get("/providers/{provider}/models", response_model=ProviderModelsResponse)
@@ -239,7 +249,9 @@ async def post_provider_check(
         try:
             return check_provider_runtime(
                 payload.provider,
+                ollama_mode=payload.ollama_mode,
                 ollama_base_url=payload.ollama_base_url,
+                ollama_api_key=payload.ollama_api_key,
                 gemini_api_key=payload.gemini_api_key,
                 openrouter_api_key=payload.openrouter_api_key,
                 openai_base_url=payload.openai_base_url,
