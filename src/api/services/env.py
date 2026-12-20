@@ -21,6 +21,7 @@ from src.config import Config
 # The plan explicitly excluded these from browser-driven .env edits.
 SECRET_FIELD_NAMES: frozenset[str] = frozenset(
     {
+        "ollama_api_key",
         "gemini_api_key",
         "openrouter_api_key",
         "openai_api_key",
@@ -40,7 +41,9 @@ _FIELD_TO_ENV: dict[str, str] = {
     "llm_max_tokens": "LLM_MAX_TOKENS",
     "translation_temperature": "TRANSLATION_TEMPERATURE",
     "translation_max_tokens": "TRANSLATION_MAX_TOKENS",
+    "ollama_mode": "OLLAMA_MODE",
     "ollama_base_url": "OLLAMA_BASE_URL",
+    "ollama_api_key": "OLLAMA_API_KEY",
     "ollama_model": "OLLAMA_MODEL",
     "gemini_api_key": "GEMINI_API_KEY",
     "gemini_model": "GEMINI_MODEL",

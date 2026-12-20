@@ -6,6 +6,7 @@ from src.application.errors import ApplicationValidationError
 from src.application.translation.models import TranslationRequest
 from src.config import Config
 from src.domain.language import normalize_target_language
+from src.services.llm.ollama import is_ollama_cloud_mode, is_secure_ollama_url
 
 
 def validate_request(config: Config, request: TranslationRequest) -> str:
@@ -30,6 +31,13 @@ def validate_provider(config: Config) -> None:
     """Validate that the selected LLM provider has required credentials."""
     provider = config.llm_provider.lower()
     if provider == "ollama":
+        if not config.ollama_base_url or not config.ollama_base_url.strip():
+            raise ApplicationValidationError("Ollama base URL is not configured.")
+        if is_ollama_cloud_mode(config.ollama_mode, config.ollama_base_url):
+            if not is_secure_ollama_url(config.ollama_base_url):
+                raise ApplicationValidationError("Ollama Cloud requires HTTPS.")
+            if not config.ollama_api_key.strip():
+                raise ApplicationValidationError("Ollama API key is not configured.")
         return
     if provider == "gemini" and not config.gemini_api_key:
         raise ApplicationValidationError("Gemini API key is not configured.")

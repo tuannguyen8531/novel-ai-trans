@@ -10,6 +10,7 @@ export interface Settings {
   max_retries: number
   translation_temperature: number
   translation_max_tokens: number
+  ollama_api_key_configured: boolean
   gemini_api_key_configured: boolean
   openrouter_api_key_configured: boolean
   openai_api_key_configured: boolean
@@ -19,6 +20,7 @@ export interface Settings {
   telegram_parse_mode: '' | 'HTML'
   telegram_silent: boolean
   telegram_timeout_seconds: number
+  ollama_mode: 'local' | 'cloud'
   ollama_base_url: string
   ollama_model: string
   gemini_model: string
@@ -49,19 +51,23 @@ export interface TelegramSettings {
 export interface ProviderSettings {
   llm_provider: 'ollama' | 'gemini' | 'openrouter' | 'openai'
   fallback_provider: '' | 'ollama' | 'gemini' | 'openrouter' | 'openai'
+  ollama_mode: 'local' | 'cloud'
   ollama_base_url: string
   ollama_model: string
   gemini_model: string
   openrouter_model: string
   openai_base_url: string
   openai_model: string
+  ollama_api_key?: string
   gemini_api_key?: string
   openrouter_api_key?: string
   openai_api_key?: string
 }
 
 export interface ProviderCheckSettings {
+  ollama_mode?: 'local' | 'cloud'
   ollama_base_url?: string
+  ollama_api_key?: string
   gemini_api_key?: string
   openrouter_api_key?: string
   openai_base_url?: string

@@ -30,6 +30,7 @@ DEFAULT_USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML,
 
 SECRET_FIELDS: frozenset[str] = frozenset(
     {
+        "ollama_api_key",
         "gemini_api_key",
         "openrouter_api_key",
         "openai_api_key",
@@ -47,7 +48,9 @@ ENV_FIELDS: dict[str, str] = {
     "llm_max_tokens": "LLM_MAX_TOKENS",
     "translation_temperature": "TRANSLATION_TEMPERATURE",
     "translation_max_tokens": "TRANSLATION_MAX_TOKENS",
+    "ollama_mode": "OLLAMA_MODE",
     "ollama_base_url": "OLLAMA_BASE_URL",
+    "ollama_api_key": "OLLAMA_API_KEY",
     "ollama_model": "OLLAMA_MODEL",
     "gemini_api_key": "GEMINI_API_KEY",
     "gemini_model": "GEMINI_MODEL",
@@ -89,7 +92,7 @@ def _coerce_environment_value(field_name: str, raw: str, default: Any) -> Any:
         return int(raw or str(default))
     if isinstance(default, float):
         return float(raw or str(default))
-    if field_name in {"target_language", "chunk_mode"}:
+    if field_name in {"target_language", "chunk_mode", "ollama_mode"}:
         return raw.lower()
     return raw
 
@@ -138,7 +141,9 @@ class Config:
     translation_max_tokens: int = 8192
 
     # --- Provider settings ---
+    ollama_mode: Literal["local", "cloud"] = "local"
     ollama_base_url: str = "http://localhost:11434"
+    ollama_api_key: str = ""
     ollama_model: str = "qwen3:8b"
     gemini_api_key: str = ""
     gemini_model: str = "gemini-2.5-flash"
@@ -176,6 +181,8 @@ class Config:
             raise ValueError(f"log_retention_days must be >= 1, got {self.log_retention_days}")
         if self.fallback_provider and self.fallback_provider == self.llm_provider:
             raise ValueError(f"fallback_provider ({self.fallback_provider}) must differ from llm_provider")
+        if self.ollama_mode not in ("local", "cloud"):
+            raise ValueError(f"ollama_mode must be one of: local, cloud; got {self.ollama_mode}")
         if not 0.0 <= self.translation_temperature <= 1.0:
             raise ValueError(f"translation_temperature must be 0-1, got {self.translation_temperature}")
         if self.chunk_mode not in ("chars", "tokens"):

@@ -31,6 +31,7 @@ class SettingsResponse(BaseModel):
     max_retries: int
     translation_temperature: float
     translation_max_tokens: int
+    ollama_api_key_configured: bool
     gemini_api_key_configured: bool
     openrouter_api_key_configured: bool
     openai_api_key_configured: bool
@@ -40,6 +41,7 @@ class SettingsResponse(BaseModel):
     telegram_parse_mode: str
     telegram_silent: bool
     telegram_timeout_seconds: float
+    ollama_mode: Literal["local", "cloud"]
     ollama_base_url: str
     ollama_model: str
     gemini_model: str
@@ -76,8 +78,10 @@ class ProviderSettingsPatch(BaseModel):
 
     llm_provider: Literal["ollama", "gemini", "openrouter", "openai"]
     fallback_provider: Literal["", "ollama", "gemini", "openrouter", "openai"]
+    ollama_mode: Literal["local", "cloud"] = "local"
     ollama_base_url: str = Field(min_length=1)
     ollama_model: str = Field(min_length=1)
+    ollama_api_key: str | None = None
     gemini_model: str = Field(min_length=1)
     openrouter_model: str = Field(min_length=1)
     gemini_api_key: str | None = None
@@ -107,7 +111,9 @@ class ProviderCheckRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     provider: str
+    ollama_mode: Literal["local", "cloud"] | None = None
     ollama_base_url: str | None = None
+    ollama_api_key: str | None = None
     gemini_api_key: str | None = None
     openrouter_api_key: str | None = None
     openai_base_url: str | None = Field(default=None, min_length=1)

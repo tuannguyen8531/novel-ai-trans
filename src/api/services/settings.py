@@ -14,6 +14,7 @@ from src.api.schemas import SettingsResponse
 from src.application import config as app_config
 from src.application.errors import ApplicationValidationError
 from src.config import SECRET_FIELDS, Config
+from src.services.llm.ollama import can_reuse_ollama_key, is_ollama_cloud_mode, is_secure_ollama_url
 
 SECRET_SETTING_KEYS = SECRET_FIELDS | {field_name.upper() for field_name in SECRET_FIELDS}
 
@@ -32,6 +33,7 @@ def build_settings_response() -> SettingsResponse:
         max_retries=config.max_retries,
         translation_temperature=config.translation_temperature,
         translation_max_tokens=config.translation_max_tokens,
+        ollama_api_key_configured=bool(config.ollama_api_key),
         gemini_api_key_configured=bool(config.gemini_api_key),
         openrouter_api_key_configured=bool(config.openrouter_api_key),
         openai_api_key_configured=bool(config.openai_api_key),
@@ -41,6 +43,7 @@ def build_settings_response() -> SettingsResponse:
         telegram_parse_mode=config.telegram_parse_mode,
         telegram_silent=config.telegram_silent,
         telegram_timeout_seconds=config.telegram_timeout_seconds,
+        ollama_mode=config.ollama_mode,
         ollama_base_url=config.ollama_base_url,
         ollama_model=config.ollama_model,
         gemini_model=config.gemini_model,
@@ -52,6 +55,19 @@ def build_settings_response() -> SettingsResponse:
 
 def apply_settings_patch(patch: dict) -> SettingsResponse:
     try:
+        if "ollama_base_url" in patch or "ollama_mode" in patch:
+            current = app_config.get_config()
+            url = patch.get("ollama_base_url", current.ollama_base_url)
+            mode = patch.get("ollama_mode", current.ollama_mode)
+            if is_ollama_cloud_mode(mode, url):
+                if not is_secure_ollama_url(url):
+                    raise ApplicationValidationError("Ollama Cloud requires HTTPS.")
+                if (
+                    current.ollama_api_key
+                    and not patch.get("ollama_api_key", "").strip()
+                    and not can_reuse_ollama_key(url, current.ollama_base_url, current.ollama_mode)
+                ):
+                    raise ApplicationValidationError("Enter an Ollama API key for the new cloud URL.")
         app_config.apply_settings_patch(patch)
     except ValueError as error:
         raise ApplicationValidationError(str(error)) from error

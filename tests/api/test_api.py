@@ -65,6 +65,7 @@ def test_settings_round_trip(client):
     response = client.get("/api/settings")
     assert response.status_code == 200
     body = response.json()
+    assert "ollama_api_key_configured" in body
     assert "gemini_api_key_configured" in body
     assert "openrouter_api_key_configured" in body
     assert "telegram_configured" in body
@@ -94,7 +95,7 @@ def test_settings_rejects_translated_dir_patch(client):
 def test_settings_omits_secrets(client):
     response = client.get("/api/settings")
     body = response.json()
-    for secret in ("gemini_api_key", "openrouter_api_key", "telegram_bot_token"):
+    for secret in ("ollama_api_key", "gemini_api_key", "openrouter_api_key", "openai_api_key", "telegram_bot_token"):
         assert secret not in body
     assert "openrouter_api_key" not in body
     assert "telegram_chat_id" not in body
