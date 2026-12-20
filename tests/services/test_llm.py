@@ -75,6 +75,7 @@ class TestLLMService:
             provider_config_attrs = {
                 "openrouter_api_key": "test-key",
                 "openrouter_model": "test-model",
+                "openrouter_thinking": "auto",
             }
 
         reset_llm()
@@ -426,12 +427,17 @@ class TestLLMService:
             assert payload_for_call(call_type)["generationConfig"]["responseMimeType"] == "application/json"
         assert "responseMimeType" not in payload_for_call("translate")["generationConfig"]
 
-    def test_openrouter_uses_openai_compatible_provider(self):
+    @pytest.mark.parametrize("mode", ["auto", "enabled", "disabled"])
+    def test_openrouter_uses_openai_compatible_provider(self, mode):
         with config_scope(
             Config(
                 llm_provider="openrouter",
                 openrouter_api_key="test-key",
                 openrouter_model="google/gemma-4-31b-it",
+                openrouter_thinking=mode,
+                openai_thinking="enabled",
+                openai_thinking_style="deepseek",
+                openai_extra_body='{"top_p":0.8}',
                 max_retries=0,
             )
         ):
@@ -450,7 +456,11 @@ class TestLLMService:
                 assert mock_client.return_value.post.call_args.args[0] == "https://openrouter.ai/api/v1/chat/completions"
                 payload = mock_client.return_value.post.call_args.kwargs["json"]
                 assert payload["model"] == "google/gemma-4-31b-it"
-                assert "reasoning" not in payload
+                assert "top_p" not in payload and "thinking" not in payload
+                if mode == "auto":
+                    assert "reasoning" not in payload
+                else:
+                    assert payload["reasoning"] == {"enabled": mode == "enabled"}
 
     def test_http_timeout_is_retried_then_wrapped(self):
         with patch("src.services.llm.factory.config") as mock_config:

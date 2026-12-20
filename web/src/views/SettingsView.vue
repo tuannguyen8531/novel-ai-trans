@@ -11,7 +11,8 @@ import {
 } from '@lucide/vue'
 import { useSettingsStore } from '@/composables/settings'
 import { useOllamaAccount } from '@/composables/ollama'
-import type { ProviderInfo, SettingsPatch } from '@/api/types'
+import { detectGateway, validExtraBody } from '@/composables/gateways'
+import type { ProviderInfo, SettingsPatch, ThinkingMode, ThinkingStyle } from '@/api/types'
 import ProviderModelField from '@/components/ProviderModelField.vue'
 import CustomSelect from '@/components/common/CustomSelect.vue'
 import { t } from '@/i18n'
@@ -78,6 +79,10 @@ const providerForm = reactive({
   ollama_base_url: 'http://localhost:11434',
   ollama_model: '',
   gemini_model: '',
+  openrouter_thinking: 'auto' as ThinkingMode,
+  openai_thinking: 'auto' as ThinkingMode,
+  openai_thinking_style: 'auto' as ThinkingStyle,
+  openai_extra_body: '{}',
   openrouter_model: '',
   openai_base_url: 'https://api.openai.com/v1',
   openai_model: ''
@@ -93,6 +98,28 @@ watch([() => providerForm.ollama_base_url, () => providerForm.ollama_mode, ollam
   ++ollamaCheckVersion
   clearProviderCheck('ollama')
 }, { flush: 'sync' })
+
+const thinkingOptions = computed(() => [
+  { value: 'auto', label: t('auto') },
+  { value: 'enabled', label: t('enabled') },
+  { value: 'disabled', label: t('disabled') }
+])
+const gateway = computed(() => detectGateway(
+  settings.settings?.gateways ?? {}, providerForm.openai_base_url, providerForm.openai_model
+))
+const styleOptions = computed(() => [
+  { value: 'auto', label: gateway.value?.style ? t('auto') + ' · ' + gateway.value.style : t('auto') },
+  { value: 'deepseek', label: 'DeepSeek · thinking.type' },
+  { value: 'openrouter', label: 'OpenRouter / Together · reasoning.enabled' },
+  { value: 'openai', label: 'OpenAI / DeepInfra · reasoning_effort' },
+  { value: 'groq', label: 'Groq Qwen · reasoning_effort' },
+  { value: 'vllm', label: 'vLLM · chat_template_kwargs' },
+  { value: 'siliconflow', label: 'SiliconFlow · enable_thinking' },
+  { value: 'custom', label: t('custom_body') }
+])
+const extraValid = computed(() => validExtraBody(providerForm.openai_extra_body))
+const unresolved = computed(() => providerForm.openai_thinking !== 'auto'
+  && providerForm.openai_thinking_style === 'auto' && !gateway.value?.style)
 
 const ALL_PROVIDER_NAMES = ['ollama', 'gemini', 'openrouter', 'openai'] as const
 
@@ -143,6 +170,10 @@ onMounted(async () => {
     providerForm.ollama_base_url = settings.settings.ollama_base_url
     providerForm.ollama_model = settings.settings.ollama_model
     providerForm.gemini_model = settings.settings.gemini_model
+    providerForm.openrouter_thinking = settings.settings.openrouter_thinking
+    providerForm.openai_thinking = settings.settings.openai_thinking
+    providerForm.openai_thinking_style = settings.settings.openai_thinking_style
+    providerForm.openai_extra_body = settings.settings.openai_extra_body
     providerForm.openrouter_model = settings.settings.openrouter_model
     providerForm.openai_base_url = settings.settings.openai_base_url
     providerForm.openai_model = settings.settings.openai_model
@@ -208,7 +239,10 @@ watch(geminiKeyInput, () => clearProviderCheck('gemini'))
 watch(openrouterKeyInput, () => clearProviderCheck('openrouter'))
 watch(() => providerForm.openai_base_url, () => clearProviderCheck('openai'))
 watch(openaiKeyInput, () => clearProviderCheck('openai'))
-watch(() => providerForm.openai_model, () => clearProviderCheck('openai'))
+watch(() => [
+  providerForm.openai_model, providerForm.openai_thinking,
+  providerForm.openai_thinking_style, providerForm.openai_extra_body
+], () => clearProviderCheck('openai'))
 
 function getProviderStatusClass(provider: string): string {
   const result = checkResults.value[provider]
@@ -314,6 +348,9 @@ async function runProviderCheck(provider: string) {
       openrouter_api_key: openrouterKeyInput.value.trim() || undefined,
       openai_base_url: providerForm.openai_base_url.trim() || undefined,
       openai_api_key: openaiKeyInput.value.trim() || undefined,
+      openai_thinking: providerForm.openai_thinking,
+      openai_thinking_style: providerForm.openai_thinking_style,
+      openai_extra_body: providerForm.openai_extra_body,
       openai_model: providerForm.openai_model.trim() || undefined
     })
     if (stale()) return
@@ -663,14 +700,20 @@ async function saveTelegramSettings() {
         </p>
 
         <div class="provider-form-body">
-          <div>
-            <label>{{ $t("api_key") }}</label>
-            <input
-              v-model="openrouterKeyInput"
-              type="password"
-              autocomplete="off"
-              :placeholder="$t('openrouter_key_placeholder')"
-            />
+          <div class="thinking-row router-row">
+            <div>
+              <label>{{ $t("api_key") }}</label>
+              <input
+                v-model="openrouterKeyInput"
+                type="password"
+                autocomplete="off"
+                :placeholder="$t('openrouter_key_placeholder')"
+              />
+            </div>
+            <div>
+              <label>{{ $t("thinking_mode") }}</label>
+              <CustomSelect v-model="providerForm.openrouter_thinking" :options="thinkingOptions" />
+            </div>
           </div>
 
           <div>
@@ -703,7 +746,7 @@ async function saveTelegramSettings() {
             <button
               class="secondary btn-check"
               type="button"
-              :disabled="checkingProviders['openai']"
+              :disabled="checkingProviders['openai'] || !extraValid"
               @click="runProviderCheck('openai')"
             >
               <RotateCw :size="13" :class="{ 'spinning': checkingProviders['openai'] }" />
@@ -725,6 +768,7 @@ async function saveTelegramSettings() {
               autocomplete="off"
               :placeholder="$t('openai_base_url_placeholder')"
             />
+            <p class="muted thinking-note">{{ $t('gateway_name') }} · {{ gateway?.name ?? $t('unknown_gateway') }}</p>
           </div>
 
           <div>
@@ -747,6 +791,30 @@ async function saveTelegramSettings() {
               @update:model-value="(value: string) => providerForm.openai_model = value"
             />
           </div>
+          <div class="thinking-row">
+            <div>
+              <label>{{ $t("thinking_mode") }}</label>
+              <CustomSelect
+                v-model="providerForm.openai_thinking"
+                :options="thinkingOptions"
+                :disabled="providerForm.openai_thinking_style === 'custom'"
+              />
+            </div>
+            <div>
+              <label>{{ $t('thinking_style') }}</label>
+              <CustomSelect v-model="providerForm.openai_thinking_style" :options="styleOptions" />
+            </div>
+          </div>
+          <p v-if="unresolved" class="error thinking-note" role="status">{{ $t('thinking_unknown') }}</p>
+          <details
+            class="extra-body"
+            :open="providerForm.openai_thinking_style === 'custom' || !extraValid || providerForm.openai_extra_body.trim() !== '{}'"
+          >
+            <summary>{{ $t('extra_body') }}</summary>
+            <p class="muted thinking-note">{{ $t('extra_body_hint') }}</p>
+            <textarea v-model="providerForm.openai_extra_body" rows="4" spellcheck="false" :aria-label="$t('extra_body')" />
+            <p v-if="!extraValid" class="error thinking-note" role="alert">{{ $t('extra_body_invalid') }}</p>
+          </details>
         </div>
       </div>
 
@@ -755,7 +823,7 @@ async function saveTelegramSettings() {
         <button
           type="button"
           class="btn-primary"
-          :disabled="providerPersisting"
+          :disabled="providerPersisting || !extraValid"
           @click="saveProviderSettings"
         >
           <Save :size="16" />
@@ -1036,6 +1104,21 @@ async function saveTelegramSettings() {
   gap: 1rem;
 }
 
+.thinking-row {
+  display: grid;
+  grid-template-columns: clamp(10.5rem, 27%, 13rem) minmax(0, 1fr);
+  gap: 1rem;
+  align-items: end;
+}
+
+.thinking-row.router-row {
+  grid-template-columns: minmax(0, 1fr) clamp(10.5rem, 27%, 13rem);
+}
+
+.thinking-row > div {
+  min-width: 0;
+}
+
 .grid-form {
   display: grid;
   gap: 1rem;
@@ -1119,6 +1202,25 @@ async function saveTelegramSettings() {
   background: var(--danger-subtle);
 }
 
+.thinking-note {
+  margin: 0.4rem 0 0;
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+
+.extra-body summary {
+  cursor: pointer;
+  font-size: 0.9rem;
+}
+
+.extra-body textarea {
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 0.5rem;
+  font-family: monospace;
+  resize: vertical;
+}
+
 .provider-form-body {
   display: flex;
   flex-direction: column;
@@ -1179,7 +1281,9 @@ async function saveTelegramSettings() {
 }
 
 @media (max-width: 640px) {
-  .grid-2-cols {
+  .grid-2-cols,
+  .thinking-row,
+  .thinking-row.router-row {
     grid-template-columns: 1fr;
   }
 }

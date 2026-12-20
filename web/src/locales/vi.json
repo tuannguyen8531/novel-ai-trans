@@ -1,4 +1,13 @@
 {
+  "thinking_mode": "Suy luận (Thinking)",
+  "thinking_style": "Cú pháp điều khiển suy luận",
+  "thinking_unknown": "Chưa có quy tắc cho gateway và model này. Hãy chọn cú pháp để gửi tùy chọn suy luận.",
+  "gateway_name": "Gateway",
+  "unknown_gateway": "Chưa nhận diện",
+  "custom_body": "JSON tùy chỉnh",
+  "extra_body": "Tham số bổ sung (JSON)",
+  "extra_body_hint": "Các trường này ưu tiên hơn mẫu có sẵn, kể cả ở chế độ tự động. Không nhập khóa bí mật, model, messages hoặc giới hạn token.",
+  "extra_body_invalid": "Hãy nhập một đối tượng JSON hợp lệ.",
   "a_url_is_required": "Cần nhập URL.",
   "accept_candidate": "Chấp nhận bản dịch",
   "accept_candidate_explanation": "Chấp nhận sẽ lưu bản dịch này, bỏ qua cập nhật ngữ cảnh, tóm tắt và thuật ngữ.",

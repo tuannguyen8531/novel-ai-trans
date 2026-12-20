@@ -138,3 +138,73 @@ def test_factory_accepts_openai_as_primary_and_fallback(primary, fallback):
             assert service.provider_name == (f"{primary}+{fallback}" if fallback else primary)
     finally:
         reset_llm()
+
+
+@pytest.mark.parametrize(
+    ("host", "model", "style", "expected"),
+    [
+        ("API.DEEPSEEK.COM", "deepseek-v4-flash", "auto", {"thinking": {"type": "disabled"}}),
+        ("api.groq.com", "qwen/qwen3-32b", "auto", {"reasoning_effort": "none"}),
+        ("api.openai.com", "gpt-5.1", "auto", {"reasoning_effort": "none", "max_completion_tokens": 8192}),
+        ("api.siliconflow.cn", "Qwen/Qwen3-32B", "auto", {"enable_thinking": False}),
+        ("api.together.ai", "Qwen/Qwen3.5-9B", "auto", {"reasoning": {"enabled": False}}),
+        ("api.deepinfra.com", "deepseek-ai/DeepSeek-V4-Flash-0731", "auto", {"reasoning_effort": "none"}),
+        ("api.vilao.ai", "model", "vllm", {"chat_template_kwargs": {"enable_thinking": False}}),
+        ("api.deepseek.com", "deepseek-v4-pro", "openrouter", {"reasoning": {"enabled": False}}),
+        ("api.deepseek.com.example.org", "deepseek-v4-flash", "auto", {}),
+        ("api.deepseek.com", "other", "auto", {}),
+        ("api.vilao.ai", "deepseek-v4-flash", "auto", {}),
+    ],
+)
+def test_gateway_thinking(provider, host, model, style, expected):
+    def respond(request):
+        body = json.loads(request.content)
+        assert {
+            k: v for k, v in body.items() if k not in {"model", "messages", "stream", "temperature", "max_tokens"}
+        } == expected
+        assert ("max_tokens" in body) == ("max_completion_tokens" not in expected)
+        return httpx.Response(200, json={"choices": [{"message": {"content": "done"}}]})
+
+    provider._client = httpx.Client(transport=httpx.MockTransport(respond))
+    with config_scope(
+        Config(
+            openai_api_key="key",
+            openai_base_url=f"https://{host}/v1/chat/completions",
+            openai_model=model,
+            openai_thinking="disabled",
+            openai_thinking_style=style,
+            openrouter_thinking="enabled",
+            max_retries=0,
+        )
+    ):
+        assert provider.generate("system", "user", "translate") == "done"
+
+
+def test_thinking_snapshot_switch_and_overrides(provider):
+    sent = []
+
+    def respond(request):
+        sent.append(json.loads(request.content))
+        return httpx.Response(200, json={"choices": [{"message": {"content": "done"}}]})
+
+    provider._client = httpx.Client(transport=httpx.MockTransport(respond))
+    cfg = Config(openai_api_key="key", openai_model="gpt-5.2", openai_thinking="enabled")
+    with config_scope(cfg):
+        provider.generate("system", "user", "translate")
+    assert sent[0]["reasoning_effort"] == "medium"
+    assert "temperature" not in sent[0]
+    with config_scope(cfg.clone(openai_extra_body='{"reasoning_effort":"none"}')):
+        provider.generate("system", "user", "translate")
+    assert sent[1]["reasoning_effort"] == "none"
+    with config_scope(cfg.clone(openai_thinking_style="custom", openai_extra_body='{"think":true}')):
+        provider.generate("system", "user", "translate")
+    assert sent[2]["think"] is True
+    assert "reasoning_effort" not in sent[2]
+
+
+@pytest.mark.parametrize(
+    "body", ["bad", "[]", "null", '{"messages":[]}', '{"api_key":"secret"}', '{"max_tokens":1}', '{"x":NaN}']
+)
+def test_invalid_openai_extra_body(body):
+    with pytest.raises(ValueError, match="Extra body"):
+        Config(openai_extra_body=body)

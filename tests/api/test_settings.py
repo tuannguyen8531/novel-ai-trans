@@ -70,6 +70,10 @@ def test_provider_persistence_keeps_openai_secret_out_of_json_and_preserves_blan
             openai_base_url="https://api.tokenrouter.com/v1",
             openai_model="custom/model",
             openai_api_key="sk-secret",
+            openrouter_thinking="enabled",
+            openai_thinking="disabled",
+            openai_thinking_style="deepseek",
+            openai_extra_body='{"top_p":0.8}',
         )
         persist_provider_settings(payload, principal)
         assert app_config.get_config().openai_api_key == "sk-secret"
@@ -77,6 +81,12 @@ def test_provider_persistence_keeps_openai_secret_out_of_json_and_preserves_blan
         assert json.loads(settings_path.read_text())["openai_model"] == "custom/model"
         assert "sk-secret" not in settings_path.read_text()
         assert "OPENAI_API_KEY=sk-secret" in env_path.read_text()
+        saved = Config.from_env(settings_path)
+        assert saved.openrouter_thinking == "enabled"
+        assert saved.openai_thinking == "disabled"
+        assert saved.openai_thinking_style == "deepseek"
+        assert saved.openai_extra_body == '{"top_p":0.8}'
+        assert "gateways" not in json.loads(settings_path.read_text())
         payload.openai_api_key = ""
         persist_provider_settings(payload, principal)
         assert app_config.get_config().openai_api_key == "sk-secret"

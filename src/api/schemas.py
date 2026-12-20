@@ -7,6 +7,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from src.gateways import Style, Thinking
+
 # ---------------------------------------------------------------------------
 # System and settings
 # ---------------------------------------------------------------------------
@@ -45,6 +47,11 @@ class SettingsResponse(BaseModel):
     ollama_base_url: str
     ollama_model: str
     gemini_model: str
+    gateways: dict[str, tuple[str, dict[str, str]]]
+    openrouter_thinking: Thinking
+    openai_thinking: Thinking
+    openai_thinking_style: Style
+    openai_extra_body: str
     openrouter_model: str
     openai_base_url: str
     openai_model: str
@@ -83,11 +90,15 @@ class ProviderSettingsPatch(BaseModel):
     ollama_model: str = Field(min_length=1)
     ollama_api_key: str | None = None
     gemini_model: str = Field(min_length=1)
+    openrouter_thinking: Thinking | None = None
     openrouter_model: str = Field(min_length=1)
     gemini_api_key: str | None = None
     openrouter_api_key: str | None = None
     openai_base_url: str | None = Field(default=None, min_length=1)
     openai_api_key: str | None = None
+    openai_thinking: Thinking | None = None
+    openai_thinking_style: Style | None = None
+    openai_extra_body: str | None = None
     openai_model: str | None = Field(default=None, min_length=1)
 
 
@@ -118,6 +129,9 @@ class ProviderCheckRequest(BaseModel):
     openrouter_api_key: str | None = None
     openai_base_url: str | None = Field(default=None, min_length=1)
     openai_api_key: str | None = None
+    openai_thinking: Thinking | None = None
+    openai_thinking_style: Style | None = None
+    openai_extra_body: str | None = None
     openai_model: str | None = Field(default=None, min_length=1)
 
 

@@ -1,4 +1,9 @@
+export type ThinkingMode = 'auto' | 'enabled' | 'disabled'
+export type ThinkingStyle = 'auto' | 'deepseek' | 'openrouter' | 'openai' | 'groq' | 'vllm' | 'siliconflow' | 'custom'
+export type Gateways = Record<string, [string, Record<string, string>]>
+
 export interface Settings {
+  gateways: Gateways
   translated_dir: string
   target_language: string
   llm_provider: string
@@ -24,6 +29,10 @@ export interface Settings {
   ollama_base_url: string
   ollama_model: string
   gemini_model: string
+  openrouter_thinking: ThinkingMode
+  openai_thinking: ThinkingMode
+  openai_thinking_style: ThinkingStyle
+  openai_extra_body: string
   openrouter_model: string
   openai_base_url: string
   openai_model: string
@@ -55,6 +64,10 @@ export interface ProviderSettings {
   ollama_base_url: string
   ollama_model: string
   gemini_model: string
+  openrouter_thinking: ThinkingMode
+  openai_thinking: ThinkingMode
+  openai_thinking_style: ThinkingStyle
+  openai_extra_body: string
   openrouter_model: string
   openai_base_url: string
   openai_model: string
@@ -72,6 +85,9 @@ export interface ProviderCheckSettings {
   openrouter_api_key?: string
   openai_base_url?: string
   openai_api_key?: string
+  openai_thinking?: ThinkingMode
+  openai_thinking_style?: ThinkingStyle
+  openai_extra_body?: string
   openai_model?: string
 }
 

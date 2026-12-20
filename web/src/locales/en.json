@@ -1,4 +1,13 @@
 {
+  "thinking_mode": "Thinking",
+  "thinking_style": "Thinking parameter format",
+  "thinking_unknown": "No rule for this gateway and model. Choose a format to send the thinking setting.",
+  "gateway_name": "Gateway",
+  "unknown_gateway": "Unrecognized",
+  "custom_body": "Custom JSON",
+  "extra_body": "Extra request fields (JSON)",
+  "extra_body_hint": "These fields override presets even in Auto mode. Do not enter secrets or core fields such as model, messages or token limits.",
+  "extra_body_invalid": "Enter a valid JSON object.",
   "a_url_is_required": "A URL is required.",
   "accept_candidate": "Accept candidate",
   "accept_candidate_explanation": "Accepting publishes this candidate without running learning, summary, or glossary updates.",

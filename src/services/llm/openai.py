@@ -4,6 +4,7 @@ import time
 from typing import Any
 
 from src.config import get_active_config
+from src.gateways import apply_thinking
 from src.services.llm.base import BaseProvider
 
 
@@ -57,6 +58,12 @@ class OpenAIProvider(BaseProvider):
             "max_tokens": self.generation_max_tokens(call_type),
             "stream": False,
         }
+
+        if self.provider_name == "openrouter":
+            if config.openrouter_thinking != "auto":
+                payload["reasoning"] = {"enabled": config.openrouter_thinking == "enabled"}
+        else:
+            apply_thinking(payload, base_url, config.openai_thinking, config.openai_thinking_style, config.openai_extra_body)
 
         start = time.monotonic()
         call_id = self._log_request_sent(call_type=call_type, url=url, request_body=payload)
