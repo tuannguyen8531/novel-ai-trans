@@ -13,6 +13,7 @@ from src.api.schemas import (
     ProvidersResponse,
 )
 from src.application import config as app_config
+from src.gateways import Style, Thinking, apply_thinking
 from src.services.llm.base import response_error_message
 from src.services.llm.ollama import (
     can_reuse_ollama_key,
@@ -215,6 +216,9 @@ def check_provider_runtime(
     openai_base_url: str | None = None,
     openai_api_key: str | None = None,
     openai_model: str | None = None,
+    openai_thinking: Thinking | None = None,
+    openai_thinking_style: Style | None = None,
+    openai_extra_body: str | None = None,
 ) -> ProviderCheckResponse:
     """Synchronously verify a provider is reachable."""
     config = app_config.get_config()
@@ -302,16 +306,22 @@ def check_provider_runtime(
             raise ExternalServiceError("OpenAI-compatible base URL is not configured.")
         if not api_key:
             raise ExternalServiceError("OpenAI-compatible API key is not configured.")
+        payload = {"model": model, "messages": [{"role": "user", "content": "Hi"}], "max_tokens": 1, "stream": False}
+        try:
+            apply_thinking(
+                payload,
+                base_url,
+                openai_thinking or config.openai_thinking,
+                openai_thinking_style or config.openai_thinking_style,
+                config.openai_extra_body if openai_extra_body is None else openai_extra_body,
+            )
+        except ValueError as error:
+            raise ExternalServiceError(str(error)) from error
         try:
             response = httpx.post(
                 openai_chat_url(base_url),
                 headers={"Authorization": f"Bearer {api_key}"},
-                json={
-                    "model": model,
-                    "messages": [{"role": "user", "content": "Hi"}],
-                    "max_tokens": 1,
-                    "stream": False,
-                },
+                json=payload,
                 timeout=30.0,
             )
             response.raise_for_status()

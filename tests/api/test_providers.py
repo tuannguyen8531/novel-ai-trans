@@ -257,6 +257,9 @@ def test_openai_check_verifies_unsaved_key_url_and_model_with_inference():
                 "openai",
                 openai_base_url="https://api.tokenrouter.com/v1",
                 openai_api_key="new-key",
+                openai_thinking="disabled",
+                openai_thinking_style="deepseek",
+                openai_extra_body='{"top_p":0.8}',
                 openai_model="custom/model",
             ).ok
             is True
@@ -265,6 +268,8 @@ def test_openai_check_verifies_unsaved_key_url_and_model_with_inference():
     assert post.call_args.kwargs["headers"] == {"Authorization": "Bearer new-key"}
     assert post.call_args.kwargs["json"]["model"] == "custom/model"
     assert post.call_args.kwargs["json"]["max_tokens"] == 1
+    assert post.call_args.kwargs["json"]["thinking"] == {"type": "disabled"}
+    assert post.call_args.kwargs["json"]["top_p"] == 0.8
 
 
 def test_openai_check_rejects_missing_and_invalid_keys():

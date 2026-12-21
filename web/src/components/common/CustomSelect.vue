@@ -27,23 +27,42 @@ const isOpen = ref(false)
 const selectRef = ref<HTMLElement | null>(null)
 const dropdownRef = ref<HTMLElement | null>(null)
 
-function scrollSelectedIntoView(block: ScrollLogicalPosition = 'center') {
-  const el = dropdownRef.value?.querySelector<HTMLElement>('.custom-select-option.is-selected')
-  if (el && typeof el.scrollIntoView === 'function') {
-    el.scrollIntoView({ block })
+function revealSelection(center = false) {
+  const list = dropdownRef.value
+  const option = list?.querySelector<HTMLElement>('.custom-select-option.is-selected')
+  if (!list || !option) return
+
+  // Only scroll the positioned listbox. scrollIntoView also moves parent scroll areas.
+  const top = option.offsetTop
+  const bottom = top + option.offsetHeight
+  if (center) {
+    list.scrollTop = top - (list.clientHeight - option.offsetHeight) / 2
+  } else if (top < list.scrollTop) {
+    list.scrollTop = top
+  } else if (bottom > list.scrollTop + list.clientHeight) {
+    list.scrollTop = bottom - list.clientHeight
   }
 }
 
 watch(isOpen, async (open) => {
   if (!open) return
   await nextTick()
-  scrollSelectedIntoView('center')
+  const list = dropdownRef.value
+  const trigger = selectRef.value?.getBoundingClientRect()
+  if (!list || !trigger) return
+
+  const below = window.innerHeight - trigger.bottom
+  const above = trigger.top
+  const flip = below < list.offsetHeight + 12 && above > below
+  list.classList.toggle('opens-up', flip)
+  list.style.setProperty('--available-height', Math.max(0, (flip ? above : below) - 12) + 'px')
+  revealSelection(true)
 })
 
 watch(() => props.modelValue, async () => {
   if (!isOpen.value) return
   await nextTick()
-  scrollSelectedIntoView('nearest')
+  revealSelection()
 })
 
 const normalizedOptions = computed<SelectOption[]>(() => {
@@ -112,11 +131,11 @@ function handleKeydown(event: KeyboardEvent) {
 }
 
 onMounted(() => {
-  window.addEventListener('click', handleClickOutside)
+  window.addEventListener('click', handleClickOutside, true)
 })
 
 onUnmounted(() => {
-  window.removeEventListener('click', handleClickOutside)
+  window.removeEventListener('click', handleClickOutside, true)
 })
 </script>
 
@@ -254,8 +273,15 @@ onUnmounted(() => {
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   padding: 0.35rem;
-  max-height: 18rem;
+  box-sizing: border-box;
+  max-height: min(18rem, var(--available-height, 100vh));
   overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+
+.custom-select-dropdown.opens-up {
+  top: auto;
+  bottom: calc(100% + 0.35rem);
 }
 
 .custom-select-options {

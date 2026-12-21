@@ -14,6 +14,7 @@ from src.api.schemas import SettingsResponse
 from src.application import config as app_config
 from src.application.errors import ApplicationValidationError
 from src.config import SECRET_FIELDS, Config
+from src.gateways import GATEWAYS
 from src.services.llm.ollama import can_reuse_ollama_key, is_ollama_cloud_mode, is_secure_ollama_url
 
 SECRET_SETTING_KEYS = SECRET_FIELDS | {field_name.upper() for field_name in SECRET_FIELDS}
@@ -47,6 +48,11 @@ def build_settings_response() -> SettingsResponse:
         ollama_base_url=config.ollama_base_url,
         ollama_model=config.ollama_model,
         gemini_model=config.gemini_model,
+        gateways=GATEWAYS,
+        openrouter_thinking=config.openrouter_thinking,
+        openai_thinking=config.openai_thinking,
+        openai_thinking_style=config.openai_thinking_style,
+        openai_extra_body=config.openai_extra_body,
         openrouter_model=config.openrouter_model,
         openai_base_url=config.openai_base_url,
         openai_model=config.openai_model,

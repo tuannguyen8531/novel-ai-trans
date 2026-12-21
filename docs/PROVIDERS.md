@@ -152,6 +152,14 @@ Calls go to `https://openrouter.ai/api/v1/chat/completions` with a
 `Authorization: Bearer <key>` header (OpenAI-compatible). No custom endpoint
 override is supported.
 
+### Thinking on OpenRouter
+
+Choose **Auto**, **Enabled**, or **Disabled** in the OpenRouter card.
+The corresponding setting is `openrouter_thinking` (`auto`, `enabled`, or
+`disabled`). Auto omits the reasoning option. The other two choices send
+`reasoning.enabled` as a boolean. Some models require reasoning and may
+reject Disabled. Testing the key checks credentials only.
+
 ## OpenAI-Compatible
 
 Use any OpenAI Chat Completions API gateway — including OpenAI, TokenRouter,
@@ -186,6 +194,41 @@ stripped from returned text.
 OpenAI-compatible can also be selected per run with `translate --provider openai`
 or used as `fallback_provider`. API keys stay in `.env` and are excluded from
 settings JSON and API responses.
+
+### Thinking on OpenAI-compatible gateways
+
+Choose a **Thinking** mode and a **Thinking parameter format** separately.
+Auto mode leaves the choice to the provider. For Enabled or Disabled, Auto
+format looks up the exact hostname and model ID in [the registry](../src/gateways.py).
+If the pair has no rule, Settings warns you and the app omits the preset.
+A recognized gateway name alone does not establish model support.
+
+For example, these settings disable thinking on DeepSeek V4 Flash at the
+official DeepSeek endpoint.
+
+```json
+{
+  "openai_base_url": "https://api.deepseek.com",
+  "openai_model": "deepseek-v4-flash",
+  "openai_thinking": "disabled",
+  "openai_thinking_style": "auto",
+  "openai_extra_body": "{}"
+}
+```
+
+For a relay such as Vilao or TokenRouter, select the format supported by
+that relay. The model name alone cannot tell you which fields it accepts.
+The OpenAI-compatible connection test sends the selected options on a short
+request. A successful response does not prove the relay honored them.
+
+**Extra request fields** accepts a JSON object. Its top-level fields override
+preset fields even in Auto mode. Custom JSON bypasses presets entirely.
+Keep credentials out of this field. It is stored in plain text, returned by
+the settings API and included in request logs. Core fields such as messages,
+model, temperature, streaming and token limits cannot be overridden.
+
+Use the provider settings screen for existing installations. The environment
+variables in .env.example seed new settings files only.
 
 ## Fallback provider
 

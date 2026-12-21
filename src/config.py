@@ -20,6 +20,7 @@ from typing import Any, Literal
 from dotenv import dotenv_values, load_dotenv
 
 from src import paths
+from src.gateways import Style, Thinking, validate_thinking
 from src.utils.files import write_json_atomic
 
 load_dotenv(interpolate=True)
@@ -55,6 +56,10 @@ ENV_FIELDS: dict[str, str] = {
     "gemini_api_key": "GEMINI_API_KEY",
     "gemini_model": "GEMINI_MODEL",
     "openrouter_api_key": "OPENROUTER_API_KEY",
+    "openrouter_thinking": "OPENROUTER_THINKING",
+    "openai_thinking": "OPENAI_THINKING",
+    "openai_thinking_style": "OPENAI_THINKING_STYLE",
+    "openai_extra_body": "OPENAI_EXTRA_BODY",
     "openrouter_model": "OPENROUTER_MODEL",
     "openai_base_url": "OPENAI_BASE_URL",
     "openai_api_key": "OPENAI_API_KEY",
@@ -92,7 +97,14 @@ def _coerce_environment_value(field_name: str, raw: str, default: Any) -> Any:
         return int(raw or str(default))
     if isinstance(default, float):
         return float(raw or str(default))
-    if field_name in {"target_language", "chunk_mode", "ollama_mode"}:
+    if field_name in {
+        "target_language",
+        "chunk_mode",
+        "ollama_mode",
+        "openrouter_thinking",
+        "openai_thinking",
+        "openai_thinking_style",
+    }:
         return raw.lower()
     return raw
 
@@ -148,6 +160,10 @@ class Config:
     gemini_api_key: str = ""
     gemini_model: str = "gemini-2.5-flash"
     openrouter_api_key: str = ""
+    openrouter_thinking: Thinking = "auto"
+    openai_thinking: Thinking = "auto"
+    openai_thinking_style: Style = "auto"
+    openai_extra_body: str = "{}"
     openrouter_model: str = "qwen/qwen3-8b"
     openai_base_url: str = "https://api.openai.com/v1"
     openai_api_key: str = ""
@@ -181,6 +197,9 @@ class Config:
             raise ValueError(f"log_retention_days must be >= 1, got {self.log_retention_days}")
         if self.fallback_provider and self.fallback_provider == self.llm_provider:
             raise ValueError(f"fallback_provider ({self.fallback_provider}) must differ from llm_provider")
+        if self.openrouter_thinking not in ("auto", "enabled", "disabled"):
+            raise ValueError("Invalid OpenRouter thinking mode.")
+        validate_thinking(self.openai_thinking, self.openai_thinking_style, self.openai_extra_body)
         if self.ollama_mode not in ("local", "cloud"):
             raise ValueError(f"ollama_mode must be one of: local, cloud; got {self.ollama_mode}")
         if not 0.0 <= self.translation_temperature <= 1.0:
