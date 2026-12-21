@@ -218,6 +218,19 @@ def test_saved_ollama_api_key_is_never_sent_to_untrusted_or_insecure_hosts() -> 
     )
 
 
+@pytest.mark.parametrize("provider", ["openai", "openrouter", "ollama", "gemini"])
+@pytest.mark.parametrize("payload", [None, {"data": None, "models": None}, {"data": 1, "models": 1}])
+def test_model_discovery_handles_invalid_lists(provider, payload):
+    response = Mock()
+    response.json.return_value = payload
+    with (
+        config_scope(Config(openai_api_key="key", openrouter_api_key="key", gemini_api_key="key")),
+        patch("src.api.services.providers.httpx.get", return_value=response) as get,
+    ):
+        assert list_provider_models(provider).models == []
+        get.assert_called_once()
+
+
 def test_openai_discovery_uses_saved_key_and_deduplicates_models():
     response = Mock()
     response.json.return_value = {"data": [{"id": "z/model"}, {"id": "google/gemma-4-31b-it"}, {"id": "z/model"}, {}]}
@@ -336,3 +349,35 @@ def test_provider_model_pricing_endpoint_returns_rates_and_unpriced():
         )
     assert unpriced.priced is False
     assert unpriced.input_per_million is None
+
+
+@pytest.mark.parametrize(
+    ("status", "issue"),
+    [
+        (401, "unauthorized"),
+        (403, "forbidden"),
+        (404, "unsupported"),
+        (429, "rate_limited"),
+        (503, "gateway"),
+        (400, "unavailable"),
+    ],
+)
+def test_openai_discovery_reports_http_failure(status, issue):
+    response = httpx.Response(status, request=httpx.Request("GET", "https://example.org/models"))
+    with config_scope(Config(openai_api_key="key")), patch("src.api.services.providers.httpx.get", return_value=response):
+        result = list_provider_models("openai")
+        assert result.models == []
+        assert result.issue == issue
+
+
+def test_empty_model_list_allows_manual_connection_check():
+    response = Mock()
+    response.json.return_value = {"data": None}
+    with (
+        config_scope(Config(openai_api_key="key", openai_model="saved")),
+        patch("src.api.services.providers.httpx.get", return_value=response),
+        patch("src.api.services.providers.httpx.post") as post,
+    ):
+        assert list_provider_models("openai").issue == "empty"
+        assert check_provider_runtime("openai", openai_model="manual").ok
+        assert post.call_args.kwargs["json"]["model"] == "manual"

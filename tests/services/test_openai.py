@@ -71,6 +71,7 @@ def test_openai_uses_active_snapshot_and_generation_profile(provider, call_type,
             llm_provider="openai",
             openai_base_url="https://api.tokenrouter.com/v1",
             openai_api_key="tr_test_key",
+            openai_thinking="auto",
             openai_model="deepseek/deepseek-v4.1-flash-1017-free",
         )
     ):
@@ -143,6 +144,8 @@ def test_factory_accepts_openai_as_primary_and_fallback(primary, fallback):
 @pytest.mark.parametrize(
     ("host", "model", "style", "expected"),
     [
+        ("api.tokenrouter.com", "deepseek/deepseek-v4.1-flash-1017-free", "auto", {"thinking": {"type": "disabled"}}),
+        ("api.tokenrouter.com", "deepseek/other", "auto", {}),
         ("API.DEEPSEEK.COM", "deepseek-v4-flash", "auto", {"thinking": {"type": "disabled"}}),
         ("api.groq.com", "qwen/qwen3-32b", "auto", {"reasoning_effort": "none"}),
         ("api.openai.com", "gpt-5.1", "auto", {"reasoning_effort": "none", "max_completion_tokens": 8192}),
@@ -171,7 +174,6 @@ def test_gateway_thinking(provider, host, model, style, expected):
             openai_api_key="key",
             openai_base_url=f"https://{host}/v1/chat/completions",
             openai_model=model,
-            openai_thinking="disabled",
             openai_thinking_style=style,
             openrouter_thinking="enabled",
             max_retries=0,

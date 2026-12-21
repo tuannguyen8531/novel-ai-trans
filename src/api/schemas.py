@@ -116,6 +116,10 @@ class ProvidersResponse(BaseModel):
 class ProviderModelsResponse(BaseModel):
     provider: str
     models: list[str]
+    issue: (
+        Literal["unconfigured", "empty", "unauthorized", "forbidden", "unsupported", "rate_limited", "gateway", "unavailable"]
+        | None
+    ) = None
 
 
 class ProviderCheckRequest(BaseModel):

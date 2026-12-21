@@ -11,9 +11,11 @@ export function useProviderModels(provider: MaybeRefOrGetter<string>) {
     loading.value = true
     loadError.value = null
     try {
-      models.value = (await api.listProviderModels(toValue(provider))).models
-    } catch (err) {
-      loadError.value = (err as Error).message
+      const result = await api.listProviderModels(toValue(provider))
+      models.value = result.models
+      loadError.value = result.issue ?? null
+    } catch {
+      loadError.value = 'unavailable'
       models.value = []
     } finally {
       loading.value = false

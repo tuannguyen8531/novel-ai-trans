@@ -148,7 +148,7 @@ export const api = {
     return request<OllamaAccount>(`/api/providers/ollama/account${query ? `?${query}` : ''}`)
   },
   listProviderModels: (provider: string) =>
-    request<{ provider: string; models: string[] }>(
+    request<{ provider: string; models: string[]; issue?: string | null }>(
       `/api/providers/${encodeURIComponent(provider)}/models`
     ),
   checkProvider: (provider: string, settings: ProviderCheckSettings = {}) =>

@@ -11,7 +11,7 @@ type Style = Literal["auto", "deepseek", "openrouter", "openai", "groq", "vllm",
 # The settings API exposes these same rules to the UI.
 GATEWAYS: dict[str, tuple[str, dict[str, str]]] = {
     "api.vilao.ai": ("Vilao", {}),
-    "api.tokenrouter.com": ("TokenRouter", {}),
+    "api.tokenrouter.com": ("TokenRouter", {"deepseek/deepseek-v4.1-flash-1017-free": "deepseek"}),
     "integrate.api.nvidia.com": ("NVIDIA NIM", {}),
     "api.deepseek.com": ("DeepSeek", {"deepseek-v4-flash": "deepseek", "deepseek-v4-pro": "deepseek"}),
     "api.openai.com": ("OpenAI", {"gpt-5.1": "openai", "gpt-5.2": "openai"}),

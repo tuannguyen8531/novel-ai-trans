@@ -117,6 +117,11 @@ def get_ollama_account(
         )
 
 
+def _model_items(payload: object, key: str) -> list[object]:
+    items = payload.get(key) if isinstance(payload, dict) else None
+    return items if isinstance(items, list) else []
+
+
 def list_provider_models(provider: str) -> ProviderModelsResponse:
     """Return the list of available model ids for *provider*.
 
@@ -148,7 +153,7 @@ def list_provider_models(provider: str) -> ProviderModelsResponse:
                 models=sorted(
                     {
                         str(item.get("name", "")).strip()
-                        for item in payload.get("models", [])
+                        for item in _model_items(payload, "models")
                         if isinstance(item, dict) and item.get("name")
                     }
                 ),
@@ -168,7 +173,7 @@ def list_provider_models(provider: str) -> ProviderModelsResponse:
                 models=sorted(
                     {
                         str(item.get("name", "")).replace("models/", "").strip()
-                        for item in payload.get("models", [])
+                        for item in _model_items(payload, "models")
                         if isinstance(item, dict) and item.get("name")
                     }
                 ),
@@ -176,12 +181,12 @@ def list_provider_models(provider: str) -> ProviderModelsResponse:
         if provider in {"openrouter", "openai"}:
             api_key = getattr(config, f"{provider}_api_key")
             if not api_key:
-                return ProviderModelsResponse(provider=provider, models=[])
+                return ProviderModelsResponse(provider=provider, models=[], issue="unconfigured")
             if provider == "openrouter":
                 models_url = "https://openrouter.ai/api/v1/models"
             else:
                 if not config.openai_base_url.strip():
-                    return ProviderModelsResponse(provider=provider, models=[])
+                    return ProviderModelsResponse(provider=provider, models=[], issue="unconfigured")
                 models_url = openai_models_url(config.openai_base_url)
             response = httpx.get(
                 models_url,
@@ -190,18 +195,32 @@ def list_provider_models(provider: str) -> ProviderModelsResponse:
             )
             response.raise_for_status()
             payload = response.json()
-            return ProviderModelsResponse(
-                provider=provider,
-                models=sorted(
-                    {
-                        str(item.get("id", "")).strip()
-                        for item in payload.get("data", [])
-                        if isinstance(item, dict) and item.get("id")
-                    }
-                ),
+            models = sorted(
+                {
+                    item["id"].strip()
+                    for item in _model_items(payload, "data")
+                    if isinstance(item, dict) and isinstance(item.get("id"), str) and item["id"].strip()
+                }
             )
+            return ProviderModelsResponse(provider=provider, models=models, issue=None if models else "empty")
+    except httpx.HTTPStatusError as error:
+        result = ProviderModelsResponse(provider=provider, models=[])
+        match error.response.status_code:
+            case 401:
+                result.issue = "unauthorized"
+            case 403:
+                result.issue = "forbidden"
+            case 404:
+                result.issue = "unsupported"
+            case 429:
+                result.issue = "rate_limited"
+            case status if 500 <= status < 600:
+                result.issue = "gateway"
+            case _:
+                result.issue = "unavailable"
+        return result
     except httpx.HTTPError, OSError, ValueError:
-        return ProviderModelsResponse(provider=provider, models=[])
+        return ProviderModelsResponse(provider=provider, models=[], issue="unavailable")
     return ProviderModelsResponse(provider=provider, models=[])
 
 

@@ -22,6 +22,9 @@ class TestConfig:
             assert config.ollama_model == "qwen3:8b"
             assert config.openai_base_url == "https://api.openai.com/v1"
             assert config.openai_model == "gpt-4o-mini"
+            assert config.openrouter_thinking == "disabled"
+            assert config.openai_thinking == "disabled"
+            assert config.openai_thinking_style == "auto"
             assert config.log_retention_days == 30
             assert config.translation_temperature == 0.3
             assert config.target_language == "vi"

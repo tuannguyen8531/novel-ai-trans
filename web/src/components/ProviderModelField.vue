@@ -86,6 +86,7 @@ const pricingHint = computed(() => {
     <label v-if="label">{{ label }}</label>
     <div class="model-input-row">
       <CustomSelect
+        v-if="!loadError"
         :model-value="knownModel ? modelValue : ''"
         :options="modelOptions"
         :disabled="loading || !filteredModels.length"
@@ -94,8 +95,9 @@ const pricingHint = computed(() => {
       />
       <input
         type="text"
+        :aria-label="label"
         :value="modelValue"
-        :placeholder="knownModel ? $t('model_list_override_hint') : $t('type_model_id_or_pick_from_the_list')"
+        :placeholder="loadError ? $t('models_manual_placeholder') : knownModel ? $t('model_list_override_hint') : $t('type_model_id_or_pick_from_the_list')"
         class="model-text-input"
         @input="onInput"
       />
@@ -109,11 +111,11 @@ const pricingHint = computed(() => {
         <span>{{ refreshLabel }}</span>
       </button>
     </div>
+    <p v-if="loadError" class="model-notice" role="status">
+      {{ $t('models_issue_' + loadError) }} {{ $t('models_manual') }}
+    </p>
     <p v-if="pricingHint" class="pricing-hint">
       {{ pricingHint }}
-    </p>
-    <p v-if="loadError" class="error" style="margin-top: 0.25rem; font-size: 0.85rem;">
-      {{ loadError }}
     </p>
   </div>
 </template>
@@ -144,6 +146,12 @@ const pricingHint = computed(() => {
 .btn-refresh-models {
   flex-shrink: 0;
   white-space: nowrap;
+}
+
+.model-notice {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--fg-muted);
 }
 
 .pricing-hint {

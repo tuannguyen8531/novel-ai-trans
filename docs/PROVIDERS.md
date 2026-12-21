@@ -154,7 +154,7 @@ override is supported.
 
 ### Thinking on OpenRouter
 
-Choose **Auto**, **Enabled**, or **Disabled** in the OpenRouter card.
+OpenRouter defaults to **Disabled**. Choose **Auto** or **Enabled** in the OpenRouter card to override it.
 The corresponding setting is `openrouter_thinking` (`auto`, `enabled`, or
 `disabled`). Auto omits the reasoning option. The other two choices send
 `reasoning.enabled` as a boolean. Some models require reasoning and may
@@ -190,6 +190,9 @@ GUI supports model discovery (`GET <openai_base_url>/models`), manual model
 entry, and testing an unsaved URL/key/model with a short `max_tokens: 1`
 request. Inline `<think>...</think>` and Gemma 4 thought-channel wrappers are
 stripped from returned text.
+Model discovery uses the saved connection settings. If the list is unavailable,
+the form keeps your model ID and shows a notice. You can still edit, test,
+and save the ID. Refreshing the list preserves manual entries.
 
 OpenAI-compatible can also be selected per run with `translate --provider openai`
 or used as `fallback_provider`. API keys stay in `.env` and are excluded from
@@ -198,7 +201,7 @@ settings JSON and API responses.
 ### Thinking on OpenAI-compatible gateways
 
 Choose a **Thinking** mode and a **Thinking parameter format** separately.
-Auto mode leaves the choice to the provider. For Enabled or Disabled, Auto
+The defaults are **Disabled** and **Auto** format. Auto mode leaves the choice to the provider. For Enabled or Disabled, Auto
 format looks up the exact hostname and model ID in [the registry](../src/gateways.py).
 If the pair has no rule, Settings warns you and the app omits the preset.
 A recognized gateway name alone does not establish model support.
